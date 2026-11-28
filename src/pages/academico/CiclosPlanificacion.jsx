@@ -1,13 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import useSesion from '../../hooks/useSesion';
+
+const coloresEstadoCiclo = {
+  PLANIFICACION: 'border-amber-200 bg-amber-50 text-amber-800',
+  EN_PLANIFICACION: 'border-orange-200 bg-orange-50 text-orange-800',
+  PLANIFICADO: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+  ACTIVO: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  FINALIZADO: 'border-red-200 bg-red-50 text-red-700'
+};
 
 const CiclosPlanificacion = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { roles } = useSesion();
+  const esAdministrador = roles.includes('ADMINISTRADOR');
 
-  const [cicloOperativo, setCicloOperativo] = useState(null);
   const [ciclos, setCiclos] = useState([]);
+  const [filtroEstado, setFiltroEstado] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
 
@@ -62,20 +74,17 @@ const CiclosPlanificacion = () => {
       const token = localStorage.getItem('token');
       const headers = { 'Authorization': `Bearer ${token}` };
 
-      const [resOp, resPlan] = await Promise.all([
-        fetch(`${import.meta.env.VITE_API_URL}/api/v1/ciclos/operativo-oferta`, { headers }),
-        fetch(`${import.meta.env.VITE_API_URL}/api/v1/ciclos/en-planificacion`, { headers })
-      ]);
+      const resGestion = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/v1/ciclos/gestion`,
+        { headers }
+      );
 
-      if (resOp.ok) {
-        const dataOp = await resOp.json();
-        setCicloOperativo(dataOp);
+      if (!resGestion.ok) {
+        throw new Error(`HTTP ${resGestion.status}`);
       }
 
-      if (resPlan.ok) {
-        const dataPlan = await resPlan.json();
-        setCiclos(Array.isArray(dataPlan) ? dataPlan : []);
-      }
+      const datos = await resGestion.json();
+      setCiclos(Array.isArray(datos) ? datos : []);
     } catch (error) {
       toast.error('Error al consultar los ciclos académicos');
     } finally {
@@ -111,6 +120,15 @@ const CiclosPlanificacion = () => {
       toast.error('Error al proyectar el siguiente ciclo', { description: err.message });
     }
   };
+
+  useEffect(() => {
+    if (!location.state?.abrirNuevaPlanificacion) return;
+
+    navigate(location.pathname, { replace: true, state: null });
+    if (roles.includes('ADMINISTRADOR') || roles.includes('EMPLEADO')) {
+      iniciarModalNuevoCiclo();
+    }
+  }, [location.pathname, location.state, navigate, roles]);
 
   const enviarCrearCicloPlanificado = async () => {
     setIsProcessing(true);
@@ -351,55 +369,44 @@ const CiclosPlanificacion = () => {
   const readonlyInput = "w-full bg-[#F8FAFC] text-gray-800 font-bold border border-gray-200 rounded-xl px-4 py-3 text-sm cursor-not-allowed";
   const labelClass = "block text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-1.5";
 
+  const obtenerEstadoCiclo = (ciclo) =>
+    String(ciclo.estadoCiclo || 'DESCONOCIDO').trim().toUpperCase();
+
+  const esCicloEnPreparacion = (estado) =>
+    estado === 'PLANIFICACION' || estado === 'EN_PLANIFICACION';
+
+  const filtrosPorEstado = [
+    { estado: 'PLANIFICACION', titulo: 'En planificación' },
+    { estado: 'PLANIFICADO', titulo: 'Planificados' },
+    { estado: 'ACTIVO', titulo: 'Activos' },
+    { estado: 'FINALIZADO', titulo: 'Finalizados' }
+  ].map((filtro) => ({
+    ...filtro,
+    ciclos: ciclos.filter((ciclo) => {
+      const estado = obtenerEstadoCiclo(ciclo);
+      return filtro.estado === 'PLANIFICACION'
+        ? esCicloEnPreparacion(estado)
+        : estado === filtro.estado;
+    })
+  }));
+
+  const ciclosActivos = filtrosPorEstado.find((filtro) => filtro.estado === 'ACTIVO').ciclos;
+  const cicloActivo = ciclosActivos[0];
+  const ciclosVisibles = filtrosPorEstado.find((filtro) => filtro.estado === filtroEstado)?.ciclos
+    ?? ciclos;
+
   return (
     <>
       <div className="w-full pb-20 font-sans text-gray-900 animate-in fade-in slide-in-from-bottom-4 duration-500">
-        <div className="mb-8">
-          <h1 className="text-3xl font-inter font-extrabold tracking-tight mb-1">
-            Ciclos en Planificación y Relevo Institucional
-          </h1>
-          <p className="text-gray-500 text-sm">
-            Administración del ciclo lectivo activo, periodos en planificación y transición semestral.
-          </p>
-        </div>
-
-        <section className="bg-white border border-gray-100 rounded-2xl p-6 shadow-[0_8px_30px_rgb(0,0,0,0.04)] mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-10">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-green-50 text-[#2E7D32] border border-green-100 flex items-center justify-center flex-shrink-0">
-                <svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              </div>
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-widest text-gray-400">
-                  Ciclo Activo en Clases
-                </div>
-                <div className="text-lg font-extrabold text-gray-900 mt-0.5">
-                  {cicloOperativo ? `${cicloOperativo.codigoCiclo} (${cicloOperativo.estadoCiclo})` : 'Consultando...'}
-                </div>
-              </div>
-            </div>
-
-            <div className="hidden sm:block w-px h-10 bg-gray-100"></div>
-
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center flex-shrink-0">
-                <svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              </div>
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-widest text-gray-400">
-                  Periodos en Planificación
-                </div>
-                <div className="text-lg font-extrabold text-gray-900 mt-0.5">
-                  {ciclos.length} Periodo(s)
-                </div>
-              </div>
-            </div>
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-inter font-extrabold tracking-tight mb-1">
+              Gestión de ciclos
+            </h1>
+            <p className="text-gray-500 text-sm">
+              Administración del ciclo lectivo activo, periodos en planificación y transición semestral.
+            </p>
           </div>
-
           <div className="flex items-center">
             <button
               type="button"
@@ -412,18 +419,52 @@ const CiclosPlanificacion = () => {
               Nueva Planificación
             </button>
           </div>
+        </div>
+
+        <section aria-label="Filtrar ciclos por estado" className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {filtrosPorEstado.map(({ estado, titulo, ciclos: ciclosDelEstado }) => {
+            const seleccionado = filtroEstado === estado;
+
+            return (
+              <button
+                key={estado}
+                type="button"
+                aria-pressed={seleccionado}
+                onClick={() => setFiltroEstado(seleccionado ? '' : estado)}
+                className={`rounded-2xl border p-4 text-left transition-shadow hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 ${coloresEstadoCiclo[estado]} ${seleccionado ? 'ring-2 ring-current ring-offset-2' : ''}`}
+              >
+                <span className="block text-xs font-bold">{titulo}</span>
+                <span className="mt-1 block text-2xl font-extrabold">
+                  {isLoading ? '…' : ciclosDelEstado.length}
+                </span>
+                {estado === 'ACTIVO' && ciclosDelEstado.length === 1 && (
+                  <span className="block text-xs font-semibold">{cicloActivo.codigoCiclo}</span>
+                )}
+              </button>
+            );
+          })}
         </section>
 
         <section className="bg-white rounded-2xl border border-gray-100 shadow-[0_8px_30px_rgb(0,0,0,0.04)] overflow-hidden">
           <div className="p-5 border-b border-gray-100 bg-gray-50/40 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <h2 className="text-sm font-extrabold text-gray-900 uppercase tracking-wider">
-                Periodos Académicos en Planificación / Planificados
+                Ciclos académicos
               </h2>
               <span className="bg-gray-200/80 text-gray-800 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
-                {ciclos.length} ciclo(s)
+                {ciclosVisibles.length} ciclo(s)
               </span>
             </div>
+
+            {filtroEstado && (
+              <button
+                type="button"
+                onClick={() => setFiltroEstado('')}
+                className="px-3.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-600 hover:text-gray-900 hover:bg-gray-50 transition-colors"
+              >
+                Ver todos
+              </button>
+            )}
 
             <button
               type="button"
@@ -442,13 +483,13 @@ const CiclosPlanificacion = () => {
             <table className="w-full text-left text-[13px] whitespace-nowrap">
               <thead className="bg-white border-b border-gray-100 text-[10px] uppercase tracking-widest text-gray-400 font-bold">
                 <tr>
-                  <th className="px-6 py-4">Código Ciclo</th>
-                  <th className="px-6 py-4">Año Lectivo</th>
+                  <th className="px-6 py-4">Código</th>
+                  <th className="px-6 py-4">Año</th>
                   <th className="px-6 py-4">Semestre</th>
-                  <th className="px-6 py-4">Vigencia de Clases</th>
-                  <th className="px-6 py-4">Estado Actual</th>
-                  <th className="px-6 py-4">Secciones Listas</th>
-                  <th className="px-6 py-4 text-right">Acciones de Transición</th>
+                  <th className="px-6 py-4">Vigencia</th>
+                  <th className="px-6 py-4">Estado</th>
+                  <th className="px-6 py-4">Secciones</th>
+                  <th className="px-6 py-4 text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
@@ -458,17 +499,18 @@ const CiclosPlanificacion = () => {
                       Consultando base de datos...
                     </td>
                   </tr>
-                ) : ciclos.length === 0 ? (
+                ) : ciclosVisibles.length === 0 ? (
                   <tr>
                     <td colSpan="7" className="px-6 py-12 text-center text-gray-400">
-                      No hay ciclos lectivos en planificación o planificados.
+                      No hay ciclos para el estado seleccionado.
                     </td>
                   </tr>
                 ) : (
-                  ciclos.map((c) => {
-                    const esPlanificado = (c.estadoCiclo || '').toUpperCase() === 'PLANIFICADO';
+                  ciclosVisibles.map((c) => {
+                    const estado = obtenerEstadoCiclo(c);
+                    const esPlanificado = estado === 'PLANIFICADO';
+                    const enPreparacion = esCicloEnPreparacion(estado);
                     const totalConfiguradas = c.totalSeccionesConfiguradas ?? 0;
-                    const seccionesListasBtn = c.seccionesListas ?? totalConfiguradas;
 
                     return (
                       <tr key={c.idCiclo} className="hover:bg-gray-50/50 transition-colors">
@@ -487,41 +529,46 @@ const CiclosPlanificacion = () => {
                           {c.fechaInicio} &mdash; {c.fechaFin}
                         </td>
                         <td className="px-6 py-4">
-                          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
-                            esPlanificado
-                              ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                              : 'bg-amber-50 text-amber-800 border-amber-200'
-                          }`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${esPlanificado ? 'bg-indigo-600' : 'bg-amber-500'}`}></span>
-                            {c.estadoCiclo || 'PLANIFICACIÓN'}
+                          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${coloresEstadoCiclo[estado] ?? 'border-gray-200 bg-white text-gray-700'}`}>
+                            <span className="w-1.5 h-1.5 rounded-full bg-current"></span>
+                            {estado}
                           </span>
                         </td>
                         <td className="px-6 py-4">
-                          <span className="inline-flex items-center gap-1.5 font-bold text-gray-800 text-xs">
-                            <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <button
+                            type="button"
+                            onClick={() => irAGestionSecciones(c)}
+                            aria-label={`Ver secciones del ciclo ${c.codigoCiclo}`}
+                            className="inline-flex items-center gap-1.5 rounded-md font-bold text-gray-800 text-xs hover:text-blue-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                          >
+                            <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                             </svg>
                             {totalConfiguradas} Secciones
-                          </span>
+                          </button>
                         </td>
                         <td className="px-6 py-4 text-right">
                           <div className="inline-flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => irAGestionSecciones(c)}
-                              className="px-3 py-1.5 rounded-lg text-xs font-bold border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition-colors"
-                            >
-                              Secciones ({seccionesListasBtn})
-                            </button>
+                            {esAdministrador && (esPlanificado || estado === 'ACTIVO') && (
+                              <button
+                                type="button"
+                                onClick={() => navigate('/dashboard/oferta-academica', {
+                                  state: { idCiclo: c.idCiclo, aperturaExtraordinaria: true }
+                                })}
+                                className="px-3 py-1.5 rounded-lg text-xs font-bold border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 transition-colors"
+                              >
+                                + Sección extraordinaria
+                              </button>
+                            )}
 
-                            {!esPlanificado ? (
+                            {enPreparacion ? (
                               <>
                                 <button
                                   type="button"
                                   onClick={() => abrirModalConfirmarPlanificacion(c)}
                                   className="px-3 py-1.5 rounded-lg text-xs font-bold border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors"
                                 >
-                                  Confirmar Oferta
+                                  Confirmar
                                 </button>
                                 <button
                                   type="button"
@@ -531,18 +578,15 @@ const CiclosPlanificacion = () => {
                                   Eliminar
                                 </button>
                               </>
-                            ) : (
+                            ) : esPlanificado ? (
                               <button
                                 type="button"
                                 onClick={() => abrirModalActivacion(c)}
                                 className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#15803d] text-white hover:bg-[#166534] transition-colors flex items-center gap-1.5 shadow-sm"
                               >
-                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                                </svg>
-                                Activar Ciclo
+                                Activar
                               </button>
-                            )}
+                            ) : null}
                           </div>
                         </td>
                       </tr>
@@ -751,7 +795,7 @@ const CiclosPlanificacion = () => {
               <div className="bg-[#F8FAFC] border border-gray-200 rounded-xl p-4 space-y-2.5 mb-5 text-xs">
                 <div className="flex justify-between items-center">
                   <span className="text-gray-500 font-medium">Ciclo Saliente (Pasa a FINALIZADO):</span>
-                  <span className="font-bold text-red-700">{cicloOperativo ? cicloOperativo.codigoCiclo : 'N/A'}</span>
+                  <span className="font-bold text-red-700">{cicloActivo?.codigoCiclo ?? 'N/A'}</span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-gray-500 font-medium">Ciclo Entrante (Pasa a ACTIVO):</span>

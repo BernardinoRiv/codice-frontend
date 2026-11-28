@@ -262,7 +262,7 @@ export const menuMaestro = [
     ),
   },
   {
-    name: 'Ciclos en planificación',
+    name: 'Gestión de ciclos',
     path: '/dashboard/ciclos-planificacion',
     grupo: 'Planificación académica',
     rolesPermitidos: ['ADMINISTRADOR', 'REGISTRO_ACADEMICO', 'EMPLEADO'],
