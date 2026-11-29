@@ -19,6 +19,9 @@ const CiclosPlanificacion = () => {
   const esAdministrador = roles.includes('ADMINISTRADOR');
 
   const [ciclos, setCiclos] = useState([]);
+  const [avisoActivacion, setAvisoActivacion] = useState(null);
+  const [avisoPorCancelar, setAvisoPorCancelar] = useState(null);
+  const [errorCancelacion, setErrorCancelacion] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -62,14 +65,66 @@ const CiclosPlanificacion = () => {
     }
   });
 
+  const [programacionActivacion, setProgramacionActivacion] = useState(null);
+  const [errorProgramacion, setErrorProgramacion] = useState('');
+  const [editarProgramacion, setEditarProgramacion] = useState(false);
+  const [horaProgramada, setHoraProgramada] = useState('01:00');
+
   const [modalEliminar, setModalEliminar] = useState({
     open: false,
     idCiclo: null,
     codigoCiclo: ''
   });
 
-  const cargarDatos = async () => {
-    setIsLoading(true);
+  const cargarAvisoActivacion = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/v1/ciclos/aviso-activacion`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      if (res.status === 204) {
+        setAvisoActivacion(null);
+      } else if (res.ok) {
+        setAvisoActivacion(await res.json());
+      }
+    } catch {
+      toast.error('No se pudo consultar el aviso de activación.');
+    }
+  };
+
+  const cancelarProgramacionActivacion = async (aviso) => {
+    setIsProcessing(true);
+    setErrorCancelacion('');
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/v1/ciclos/${aviso.idCiclo}/programacion-activacion`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` }
+        }
+      );
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.mensaje || 'No se pudo cancelar la programación.');
+      }
+
+      setAvisoPorCancelar(null);
+      setAvisoActivacion(null);
+      toast.success('Programación cancelada');
+      await cargarAvisoActivacion();
+    } catch (error) {
+      setErrorCancelacion(error.message);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const cargarDatos = async ({ silencioso = false } = {}) => {
+    if (!silencioso) setIsLoading(true);
     try {
       const token = localStorage.getItem('token');
       const headers = { 'Authorization': `Bearer ${token}` };
@@ -85,16 +140,97 @@ const CiclosPlanificacion = () => {
 
       const datos = await resGestion.json();
       setCiclos(Array.isArray(datos) ? datos : []);
+      await cargarAvisoActivacion();
     } catch (error) {
-      toast.error('Error al consultar los ciclos académicos');
+      if (!silencioso) toast.error('Error al consultar los ciclos académicos');
     } finally {
-      setIsLoading(false);
+      if (!silencioso) setIsLoading(false);
     }
   };
 
   useEffect(() => {
     cargarDatos();
   }, []);
+
+  const idCicloAviso = avisoActivacion?.idCiclo;
+  const fechaActivacionAviso = avisoActivacion?.fechaActivacion;
+  const codigoCicloAviso = avisoActivacion?.codigoCiclo;
+
+  useEffect(() => {
+    if (!idCicloAviso || !fechaActivacionAviso) return;
+
+    const controller = new AbortController();
+    const horaActivacion = Date.parse(fechaActivacionAviso);
+    let consultando = false;
+
+    const comprobarActivacion = async () => {
+      if (document.hidden || Date.now() < horaActivacion || consultando) return;
+
+      consultando = true;
+      try {
+        const token = localStorage.getItem('token');
+        const res = await fetch(
+          `${import.meta.env.VITE_API_URL}/api/v1/ciclos/aviso-activacion`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal
+          }
+        );
+
+        if (!res.ok || controller.signal.aborted) return;
+
+        const aviso = res.status === 204 ? null : await res.json();
+        if (controller.signal.aborted) return;
+
+        if (aviso?.idCiclo === idCicloAviso) {
+          setAvisoActivacion(aviso);
+          return;
+        }
+
+        try {
+          if (roles.includes('ADMINISTRADOR') || roles.includes('EMPLEADO')) {
+            const resResultado = await fetch(
+              `${import.meta.env.VITE_API_URL}/api/v1/ciclos/${idCicloAviso}/programacion-activacion`,
+              {
+                headers: { Authorization: `Bearer ${token}` },
+                signal: controller.signal
+              }
+            );
+
+            if (resResultado.ok) {
+              const resultado = await resResultado.json();
+
+              if (controller.signal.aborted) return;
+
+              if (resultado.estadoProgramacion === 'EJECUTADA') {
+                toast.success(`El ciclo ${codigoCicloAviso} se activó automáticamente.`);
+              } else if (resultado.estadoProgramacion === 'FALLIDA') {
+                toast.error(`No se pudo activar automáticamente el ciclo ${codigoCicloAviso}.`);
+              }
+            }
+          }
+        } finally {
+          if (!controller.signal.aborted) {
+            setAvisoActivacion(aviso);
+            await cargarDatos({ silencioso: true });
+          }
+        }
+      } catch {
+        // La siguiente consulta vuelve a comprobar el estado.
+      } finally {
+        consultando = false;
+      }
+    };
+
+    const intervalo = window.setInterval(comprobarActivacion, 60_000);
+    document.addEventListener('visibilitychange', comprobarActivacion);
+
+    return () => {
+      controller.abort();
+      window.clearInterval(intervalo);
+      document.removeEventListener('visibilitychange', comprobarActivacion);
+    };
+  }, [idCicloAviso, fechaActivacionAviso, codigoCicloAviso, roles]);
 
   const iniciarModalNuevoCiclo = async () => {
     try {
@@ -287,6 +423,75 @@ const CiclosPlanificacion = () => {
     }
   };
 
+  useEffect(() => {
+    if (!modalActivar.open || !modalActivar.idCiclo) return;
+
+    const controller = new AbortController();
+    setProgramacionActivacion(null);
+    setErrorProgramacion('');
+    setEditarProgramacion(false);
+    setHoraProgramada('01:00');
+
+    const consultarProgramacion = async () => {
+      try {
+        const token = localStorage.getItem('token');
+        const res = await fetch(
+          `${import.meta.env.VITE_API_URL}/api/v1/ciclos/${modalActivar.idCiclo}/programacion-activacion`,
+          { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal }
+        );
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+          throw new Error(data.mensaje || 'No se pudo consultar la fecha de activación.');
+        }
+
+        setProgramacionActivacion(data);
+      } catch (error) {
+        if (error.name !== 'AbortError') setErrorProgramacion(error.message);
+      }
+    };
+
+    consultarProgramacion();
+    return () => controller.abort();
+  }, [modalActivar.open, modalActivar.idCiclo]);
+
+  const guardarProgramacionActivacion = async (event) => {
+    event.preventDefault();
+    setIsProcessing(true);
+    setErrorProgramacion('');
+
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/v1/ciclos/${modalActivar.idCiclo}/programacion-activacion`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            fechaActivacion: `${programacionActivacion.primeraFechaValida}T${horaProgramada}`
+          })
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        throw new Error(data.mensaje || 'No se pudo guardar la programación.');
+      }
+
+      setProgramacionActivacion(data);
+      setEditarProgramacion(false);
+      toast.success('Activación programada');
+      await cargarAvisoActivacion();
+    } catch (error) {
+      setErrorProgramacion(error.message);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   const ejecutarRelevo = async () => {
     setIsProcessing(true);
     try {
@@ -317,9 +522,7 @@ const CiclosPlanificacion = () => {
         toast.success(data.mensaje || 'Ciclo activado y relevado exitosamente.');
         await cargarDatos();
       } else {
-        toast.error(`Rechazado (HTTP ${res.status})`, {
-          description: data.mensaje || data.error || 'Fallo en la activación.'
-        });
+        toast.error(data.mensaje || 'No se pudo activar el ciclo.');
       }
     } catch (err) {
       toast.error(`Fallo de conexión al activar ciclo: ${err.message}`);
@@ -420,6 +623,53 @@ const CiclosPlanificacion = () => {
             </button>
           </div>
         </div>
+
+        {avisoActivacion && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-200 bg-indigo-50 px-5 py-4 text-indigo-900">
+            <div>
+              <p className="text-xs font-bold">Activación programada</p>
+              <p className="mt-1 text-lg font-extrabold">
+                {avisoActivacion.fueraDeFechaPermitida
+                  ? 'Fuera de fecha'
+                  : avisoActivacion.vencida
+                    ? 'Vencida'
+                    : avisoActivacion.diasRestantes === 0
+                      ? 'Hoy'
+                      : `${avisoActivacion.diasRestantes} ${avisoActivacion.diasRestantes === 1 ? 'día restante' : 'días restantes'}`}
+              </p>
+              <p className="mt-1 text-sm">
+                {avisoActivacion.codigoCiclo} ·{' '}
+                {new Intl.DateTimeFormat('es-SV', {
+                  dateStyle: 'short',
+                  timeStyle: 'short',
+                  timeZone: 'America/El_Salvador'
+                }).format(new Date(avisoActivacion.fechaActivacion))}
+              </p>
+            </div>
+            {esAdministrador && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorCancelacion('');
+                    setAvisoPorCancelar(avisoActivacion);
+                  }}
+                  disabled={isProcessing}
+                  className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => abrirModalActivacion(avisoActivacion)}
+                  className="rounded-lg bg-indigo-700 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-800"
+                >
+                  Consultar
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <section aria-label="Filtrar ciclos por estado" className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {filtrosPorEstado.map(({ estado, titulo, ciclos: ciclosDelEstado }) => {
@@ -855,6 +1105,61 @@ const CiclosPlanificacion = () => {
                 </div>
               </div>
 
+              {!programacionActivacion && !errorProgramacion && (
+                <p role="status" className="mb-4 text-sm text-gray-600">
+                  Consultando fecha de activación…
+                </p>
+              )}
+
+              {programacionActivacion && !programacionActivacion.activacionManualDisponiblePorFecha && (
+                <p className="mb-4 text-sm font-semibold text-amber-800">
+                  La activación manual estará disponible desde el{' '}
+                  {programacionActivacion.primeraFechaValida.split('-').reverse().join('/')}.
+                </p>
+              )}
+
+              {programacionActivacion?.estadoProgramacion === 'PENDIENTE' && (
+                <p className="mb-4 text-sm font-semibold text-indigo-800">
+                  Activación programada para el{' '}
+                  {new Intl.DateTimeFormat('es-SV', {
+                    dateStyle: 'short',
+                    timeStyle: 'short',
+                    timeZone: 'America/El_Salvador'
+                  }).format(new Date(programacionActivacion.fechaProgramada))}.
+                </p>
+              )}
+
+              {errorProgramacion && (
+                <p role="alert" className="mb-4 text-sm text-red-700">{errorProgramacion}</p>
+              )}
+
+              {editarProgramacion && (
+                <form onSubmit={guardarProgramacionActivacion} className="mb-4 space-y-3">
+                  <p className="text-sm text-gray-800">
+                    Fecha de activación{' '}
+                    <strong>{programacionActivacion.primeraFechaValida.split('-').reverse().join('/')}</strong>
+                  </p>
+                  <label className="block text-sm font-semibold text-gray-800">
+                    Hora de El Salvador
+                    <input
+                      type="time"
+                      required
+                      value={horaProgramada}
+                      onChange={(event) => setHoraProgramada(event.target.value)}
+                      disabled={isProcessing}
+                      className="mt-1 block w-full rounded-xl border border-gray-300 px-3 py-2"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={isProcessing}
+                    className="rounded-xl bg-indigo-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+                  >
+                    {isProcessing ? 'Guardando…' : 'Guardar programación'}
+                  </button>
+                </form>
+              )}
+
               <div className="flex justify-end gap-3 border-t border-gray-100 pt-5">
                 <button
                   type="button"
@@ -864,15 +1169,72 @@ const CiclosPlanificacion = () => {
                 >
                   Cancelar
                 </button>
+                {esAdministrador && (
+                  <button
+                    type="button"
+                    onClick={() => setEditarProgramacion((visible) => !visible)}
+                    disabled={isProcessing || modalActivar.consultando
+                      || !modalActivar.pregradoCompleto || !programacionActivacion}
+                    className="rounded-xl border border-indigo-200 px-4 py-2.5 text-sm font-bold text-indigo-800 hover:bg-indigo-50 disabled:opacity-50"
+                  >
+                    {programacionActivacion?.estadoProgramacion === 'PENDIENTE'
+                      ? 'Cambiar programación'
+                      : 'Programar activación'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={ejecutarRelevo}
-                  disabled={isProcessing || modalActivar.consultando || !modalActivar.pregradoCompleto}
+                  disabled={isProcessing || modalActivar.consultando
+                    || !modalActivar.pregradoCompleto
+                    || !programacionActivacion?.activacionManualDisponiblePorFecha}
                   className="px-6 py-2.5 text-sm font-bold text-white bg-[#15803d] hover:bg-[#166534] rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {isProcessing ? 'Activando y facturando...' : 'Confirmar y Activar Ciclo'}
+                  {isProcessing ? 'Procesando…' : 'Activar ahora'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {avisoPorCancelar && createPortal(
+        <div className="fixed inset-0 z-[9999] grid place-items-center bg-slate-900/40 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="titulo-cancelar-programacion"
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"
+          >
+            <h2 id="titulo-cancelar-programacion" className="font-extrabold text-gray-900">
+              ¿Cancelar la programación?
+            </h2>
+            <p className="mt-2 text-sm text-gray-600">
+              Se cancelará la activación automática del ciclo{' '}
+              <strong>{avisoPorCancelar.codigoCiclo}</strong>.
+            </p>
+            {errorCancelacion && (
+              <p role="alert" className="mt-3 text-sm text-red-700">{errorCancelacion}</p>
+            )}
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                disabled={isProcessing}
+                onClick={() => setAvisoPorCancelar(null)}
+                className="rounded-lg px-3 py-2 text-sm font-bold text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+              >
+                Volver
+              </button>
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={() => cancelarProgramacionActivacion(avisoPorCancelar)}
+                className="rounded-lg bg-red-700 px-3 py-2 text-sm font-bold text-white hover:bg-red-800 disabled:opacity-50"
+              >
+                {isProcessing ? 'Cancelando…' : 'Cancelar'}
+              </button>
             </div>
           </div>
         </div>,
