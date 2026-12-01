@@ -1,4 +1,4 @@
-import { BookOpen } from 'lucide-react';
+import { Award, BookOpen, History, ShieldCheck, Users } from 'lucide-react';
 
 export const menuMaestro = [
   // GENERAL
@@ -192,6 +192,20 @@ export const menuMaestro = [
         />
       </svg>
     ),
+  },
+  {
+    name: 'Mis estudiantes',
+    path: '/dashboard/mis-estudiantes',
+    grupo: 'Docencia',
+    rolesPermitidos: ['DOCENTE'],
+    icon: <Users className="h-5 w-5" strokeWidth={1.5} />,
+  },
+  {
+    name: 'Historial de ciclos',
+    path: '/dashboard/historial-ciclos',
+    grupo: 'Docencia',
+    rolesPermitidos: ['DOCENTE'],
+    icon: <History className="h-5 w-5" strokeWidth={1.5} />,
   },
 
   // REGISTRO ACADÉMICO Y ADMISIONES
@@ -469,6 +483,13 @@ export const menuMaestro = [
       </svg>
     ),
   },
+  {
+    name: 'Auditoría del sistema',
+    path: '/dashboard/auditoria',
+    grupo: 'Administración',
+    rolesPermitidos: ['ADMINISTRADOR'],
+    icon: <ShieldCheck className="h-5 w-5" strokeWidth={1.5} />,
+  },
 
   // FINANZAS Y COLECTURÍA
   {
@@ -536,5 +557,12 @@ export const menuMaestro = [
         />
       </svg>
     ),
+  },
+  {
+    name: 'Gestión de becados',
+    path: '/dashboard/finanzas/becados',
+    grupo: 'Finanzas',
+    rolesPermitidos: ['FINANZAS', 'ADMINISTRADOR'],
+    icon: <Award className="h-5 w-5" strokeWidth={1.5} />,
   },
 ];
