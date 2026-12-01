@@ -3,7 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { Toaster, toast } from 'sonner';
 import SessionGuard from './components/SessionGuard';
 import useSesion from './hooks/useSesion';
-import { destinoSesion, limpiarSesion } from './utils/sesion';
+import { destinoSesion, limpiarSesion, ROLES } from './utils/sesion';
 import { GRUPOS_RUTAS, puedeVerRuta } from './config/permisos';
 import Login from './pages/auth/Login';
 import ForzarPassword from './pages/auth/ForzarPassword';
@@ -29,6 +29,7 @@ import RegistroNuevoIngreso from './pages/academico/RegistroNuevoIngreso';
 import MisClasesPensum from './pages/estudiantes/MisClasesPensum';
 import MatriculaContinua from './pages/estudiantes/MatriculaContinua';
 import Facturas from './pages/finanzas/Facturas';
+import GestionBecados from './pages/finanzas/GestionBecados';
 import GestionCarreras from './pages/academico/GestionCarreras';
 import GestionPensum from './pages/academico/GestionPensum';
 import GestionMaterias from './pages/academico/GestionMaterias';
@@ -38,11 +39,28 @@ import InformacionEstudiante from './pages/estudiantes/InformacionEstudiante';
 import DirectorioEmpleados from './pages/empleados/DirectorioEmpleados';
 import InformacionEmpleado from './pages/empleados/InformacionEmpleado';
 import GestionEvaluacionesSolicitudes from './pages/admin/GestionEvaluacionesSolicitudes';
+import AuditoriaSistema from './pages/admin/AuditoriaSistema';
+import DashboardDocente from './pages/docentes/DashboardDocente';
+import DirectorioEstudiantesDocente from './pages/docentes/DirectorioEstudiantesDocente';
+import FichaEstudianteDocente from './pages/docentes/FichaEstudianteDocente';
+import HistorialCiclosDocente from './pages/docentes/HistorialCiclosDocente';
 
-
+function InicioSegunRol() {
+  const { roles } = useSesion();
+  const prioridad = [
+    ROLES.ADMINISTRADOR,
+    ROLES.FINANZAS,
+    ROLES.DOCENTE,
+    ROLES.EMPLEADO,
+    ROLES.REGISTRO_ACADEMICO,
+    ROLES.ESTUDIANTE,
+  ];
+  const rolPrincipal = prioridad.find(rol => roles.includes(rol));
+  return rolPrincipal === ROLES.DOCENTE ? <DashboardDocente /> : <Inicio />;
+}
 
 const VISTAS = {
-  'inicio': Inicio,
+  'inicio': InicioSegunRol,
   'registro-empleados': RegistroEmpleado,
   'registro-docente': RegistroDocente,
   'carreras': GestionCarreras,
@@ -61,14 +79,19 @@ const VISTAS = {
   'matricula': MatriculaContinua,
   'notas': IngresoNotas,
   'asistencias': Asistencias,
+  'mis-estudiantes': DirectorioEstudiantesDocente,
+  'mis-estudiantes/:idInscripcion': FichaEstudianteDocente,
+  'historial-ciclos': HistorialCiclosDocente,
   'pagos': VentanillaPagos,
   'aranceles': CatalogoAranceles,
   'facturas': Facturas,
+  'finanzas/becados': GestionBecados,
   'directorio-estudiantes': DirectorioEstudiantes,
   'directorio-estudiantes/:idEstudiante': InformacionEstudiante,
   'directorio-empleados': DirectorioEmpleados,
   'directorio-empleados/:idEmpleado': InformacionEmpleado,
-  'calendario-evaluaciones': GestionEvaluacionesSolicitudes
+  'calendario-evaluaciones': GestionEvaluacionesSolicitudes,
+  'auditoria': AuditoriaSistema
 };
 
 function RutaProtegida({ children }) {

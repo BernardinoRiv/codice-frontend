@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
 import { toast } from 'sonner';
 import apiInterceptor from '../../services/apiInterceptor';
 
@@ -24,6 +25,17 @@ const FECHAS_VACIAS = Object.fromEntries(
 
 const MIN_CARACTERES = 15;
 const MAX_CARACTERES = 250;
+
+const SUGERENCIAS = {
+  aprobar: [
+    'Justificante verificado, habilitado por 48 horas',
+    'Evaluación habilitada por 48 horas según lo solicitado',
+  ],
+  rechazar: [
+    'Solicitud fuera de plazo o sin respaldo suficiente',
+    'Justificante insuficiente para modificar la evaluación',
+  ],
+};
 
 function opcionesConToken(options = {}) {
   const token = localStorage.getItem('token');
@@ -141,6 +153,48 @@ function alumnosDe(solicitud) {
   return [];
 }
 
+function normalizarBusqueda(valor) {
+  return String(valor ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+function idSolicitudDe(solicitud) {
+  return obtenerDato(solicitud, ['idSolicitud', 'id']) ?? '';
+}
+
+function idCicloDe(solicitud) {
+  const valor = obtenerDato(solicitud, ['idCiclo', 'cicloId']);
+  if (valor && typeof valor === 'object') return obtenerDato(valor, ['idCiclo', 'id']) ?? '';
+  return valor ?? '';
+}
+
+function codigoCicloDe(solicitud) {
+  const valor = obtenerDato(solicitud, ['codigoCiclo', 'ciclo', 'nombreCiclo']);
+  if (valor && typeof valor === 'object') return obtenerDato(valor, ['codigoCiclo', 'codigo', 'nombre']) ?? '';
+  return valor ?? '';
+}
+
+function coincideCiclo(solicitud, cicloSeleccionado, ciclos) {
+  if (!cicloSeleccionado || cicloSeleccionado === 'TODOS') return true;
+  if (String(idCicloDe(solicitud)) === String(cicloSeleccionado)) return true;
+  const ciclo = ciclos.find(item => String(obtenerDato(item, ['idCiclo', 'id']) ?? '') === String(cicloSeleccionado));
+  const codigo = comoTexto(obtenerDato(ciclo, ['codigoCiclo', 'codigo', 'nombre']), '');
+  return Boolean(codigo) && comoTexto(codigoCicloDe(solicitud), '') === codigo;
+}
+
+function coincideBusqueda(solicitud, termino) {
+  if (!termino) return true;
+  const piezas = [
+    docenteDe(solicitud),
+    comoTexto(obtenerDato(solicitud, ['nombreMateria', 'materia', 'asignatura']), ''),
+    ...alumnosDe(solicitud).flatMap(alumno => [
+      comoTexto(obtenerDato(alumno, ['carnet', 'carnetEstudiante']), ''),
+      alumnoDe(alumno),
+    ]),
+  ];
+  return normalizarBusqueda(piezas.join(' ')).includes(termino);
+}
+
 function CampoFecha({ etiqueta, valor, onChange }) {
   return (
     <label className="block">
@@ -201,9 +255,12 @@ const GestionEvaluacionesSolicitudes = () => {
   const [errorFechas, setErrorFechas] = useState('');
 
   const [estadoFiltro, setEstadoFiltro] = useState('PENDIENTE');
+  const [idCicloSolicitudes, setIdCicloSolicitudes] = useState('');
+  const [busquedaSolicitudes, setBusquedaSolicitudes] = useState('');
   const [solicitudes, setSolicitudes] = useState([]);
   const [cargandoSolicitudes, setCargandoSolicitudes] = useState(false);
   const [actualizarSolicitudes, setActualizarSolicitudes] = useState(0);
+  const [seleccionadosPorTarjeta, setSeleccionadosPorTarjeta] = useState({});
   const [modal, setModal] = useState(null);
   const [respuesta, setRespuesta] = useState('');
   const [resolviendo, setResolviendo] = useState(false);
@@ -224,7 +281,11 @@ const GestionEvaluacionesSolicitudes = () => {
         setCiclos(lista);
         const preferido = lista.find(ciclo => comoTexto(estadoCicloDe(ciclo)) === 'ACTIVO');
         const primero = preferido || lista[0];
-        if (primero) setIdCiclo(String(obtenerDato(primero, ['idCiclo', 'id']) ?? ''));
+        if (primero) {
+          const valor = String(obtenerDato(primero, ['idCiclo', 'id']) ?? '');
+          setIdCiclo(valor);
+          setIdCicloSolicitudes(valor);
+        }
       } catch (error) {
         if (activo) toast.error('No se pudieron cargar los ciclos', { description: error.message });
       } finally {
@@ -300,9 +361,17 @@ const GestionEvaluacionesSolicitudes = () => {
     (fechas[bloque.key]?.fechaFin || '') !== (fechasIniciales[bloque.key]?.fechaFin || '')
   );
 
+  const solicitudesVisibles = useMemo(() => {
+    const termino = normalizarBusqueda(busquedaSolicitudes);
+    return solicitudes.filter(solicitud =>
+      coincideCiclo(solicitud, idCicloSolicitudes, ciclos)
+      && coincideBusqueda(solicitud, termino)
+    );
+  }, [solicitudes, idCicloSolicitudes, ciclos, busquedaSolicitudes]);
+
   const gruposSolicitudes = useMemo(() => {
     const agrupados = new Map();
-    solicitudes.forEach(solicitud => {
+    solicitudesVisibles.forEach(solicitud => {
       const firma = [
         docenteDe(solicitud),
         comoTexto(obtenerDato(solicitud, ['nombreMateria', 'materia', 'asignatura'])),
@@ -322,6 +391,14 @@ const GestionEvaluacionesSolicitudes = () => {
         .map(solicitud => Number(obtenerDato(solicitud, ['idSolicitud', 'id'])))
         .filter(id => Number.isFinite(id));
       return {
+        clave: [
+          docenteDe(primera),
+          comoTexto(obtenerDato(primera, ['nombreMateria', 'materia', 'asignatura'])),
+          comoTexto(obtenerDato(primera, ['codigoGrupo', 'grupo', 'nombreGrupo'])),
+          comoTexto(obtenerDato(primera, ['nombreEvaluacion', 'evaluacion'])),
+          comoTexto(obtenerDato(primera, ['motivo', 'justificante', 'observacion'])),
+          comoTexto(obtenerDato(primera, ['fechaSolicitud', 'fechaCreacion', 'fecha'])),
+        ].join('||'),
         ids,
         estado: comoTexto(obtenerDato(primera, ['estado', 'estatus'])),
         docente: docenteDe(primera),
@@ -336,10 +413,31 @@ const GestionEvaluacionesSolicitudes = () => {
         ])),
         fechaSolicitud: formatearFecha(obtenerDato(primera, ['fechaSolicitud', 'fechaCreacion', 'fecha'])),
         motivo: comoTexto(obtenerDato(primera, ['motivo', 'justificante', 'observacion'])),
-        alumnos: lista.flatMap(alumnosDe),
+        respuestas: lista
+          .filter(solicitud => obtenerDato(solicitud, [
+            'respuestaAdmin', 'respuesta', 'observacionAdmin', 'observacionResolucion',
+          ]) || obtenerDato(solicitud, ['fechaResolucion', 'fechaRevision', 'fechaRespuesta']))
+          .map(solicitud => ({
+            estado: comoTexto(obtenerDato(solicitud, ['estado', 'estatus'])),
+            respuestaAdmin: comoTexto(obtenerDato(solicitud, [
+              'respuestaAdmin', 'respuesta', 'observacionAdmin', 'observacionResolucion',
+            ])),
+            fechaResolucion: formatearFecha(obtenerDato(solicitud, [
+              'fechaResolucion', 'fechaRevision', 'fechaRespuesta', 'fechaActualizacion',
+            ])),
+          })),
+        alumnos: lista.flatMap(solicitud => {
+          const idSolicitud = idSolicitudDe(solicitud);
+          const estadoSolicitud = comoTexto(obtenerDato(solicitud, ['estado', 'estatus']));
+          return alumnosDe(solicitud).map(alumno => ({
+            ...alumno,
+            idSolicitud: idSolicitudDe(alumno) || idSolicitud,
+            estadoSolicitud,
+          }));
+        }),
       };
     });
-  }, [solicitudes]);
+  }, [solicitudesVisibles]);
 
   const cambiarFecha = (clave, campo, valor) => {
     setFechas(anterior => ({
@@ -385,9 +483,18 @@ const GestionEvaluacionesSolicitudes = () => {
     }
   };
 
-  const abrirModal = (aprobar, ids) => {
+  const abrirModal = (aprobar, ids, grupo) => {
     if (!ids.length) return toast.error('No hay solicitudes válidas en este lote.');
-    setModal({ aprobar, ids });
+    const seleccion = ids.map(String);
+    setModal({
+      aprobar,
+      ids,
+      clave: grupo.clave,
+      docente: grupo.docente,
+      materia: grupo.materia,
+      evaluacion: grupo.evaluacion,
+      alumnos: grupo.alumnos.filter(alumno => seleccion.includes(String(idSolicitudDe(alumno)))),
+    });
     setRespuesta('');
   };
 
@@ -399,14 +506,15 @@ const GestionEvaluacionesSolicitudes = () => {
     if (!modal) return;
     setResolviendo(true);
     try {
+      const idsSolicitudes = modal.ids.map(id => Number(id)).filter(id => Number.isFinite(id));
       const response = await apiInterceptor(
-        '/api/v1/gestion-evaluaciones/solicitudes',
+        '/api/v1/evaluaciones/solicitudes/resolver',
         opcionesConToken({
-          method: 'PUT',
+          method: 'POST',
           body: JSON.stringify({
-            idsSolicitud: modal.ids.map(id => Number(id)),
-            aprobar: modal.aprobar,
-            respuesta: texto,
+            idsSolicitudes,
+            aprobada: modal.aprobar,
+            observacion: texto,
           }),
         })
       );
@@ -415,6 +523,7 @@ const GestionEvaluacionesSolicitudes = () => {
         throw new Error(errorData.mensaje || errorData.message || `Error ${response.status}`);
       }
       toast.success(modal.aprobar ? 'Solicitudes aprobadas por 48 horas' : 'Solicitudes rechazadas');
+      setSeleccionadosPorTarjeta(anterior => ({ ...anterior, [modal.clave]: [] }));
       setModal(null);
       setActualizarSolicitudes(valor => valor + 1);
     } catch (error) {
@@ -559,22 +668,53 @@ const GestionEvaluacionesSolicitudes = () => {
         </div>
       ) : (
         <div className="space-y-6">
-          <section className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-            {FILTROS.map(filtro => (
-              <button
-                key={filtro.valor}
-                type="button"
-                onClick={() => setEstadoFiltro(filtro.valor)}
-                className={`rounded-full border px-4 py-2 text-xs font-bold transition-colors ${
-                  estadoFiltro === filtro.valor
-                    ? 'border-gray-900 bg-gray-900 text-white'
-                    : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:bg-gray-50'
-                }`}
+          <section className="flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-2">
+              {FILTROS.map(filtro => (
+                <button
+                  key={filtro.valor}
+                  type="button"
+                  onClick={() => setEstadoFiltro(filtro.valor)}
+                  className={`rounded-full border px-4 py-2 text-xs font-bold transition-colors ${
+                    estadoFiltro === filtro.valor
+                      ? 'border-gray-900 bg-gray-900 text-white'
+                      : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:bg-gray-50'
+                  }`}
+                >
+                  {filtro.etiqueta}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <select
+                value={idCicloSolicitudes}
+                onChange={evento => setIdCicloSolicitudes(evento.target.value)}
+                disabled={cargandoCiclos}
+                aria-label="Ciclo académico de las solicitudes"
+                className="w-full cursor-pointer rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-900 outline-none transition-colors focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10 disabled:opacity-60 sm:w-auto"
               >
-                {filtro.etiqueta}
-              </button>
-            ))}
-            {cargandoSolicitudes && <span className="ml-auto text-xs text-gray-400">Cargando solicitudes...</span>}
+                <option value="TODOS">Todos los ciclos</option>
+                {ciclos.map(ciclo => {
+                  const valor = String(obtenerDato(ciclo, ['idCiclo', 'id']) ?? '');
+                  return (
+                    <option key={valor} value={valor}>
+                      {comoTexto(obtenerDato(ciclo, ['codigoCiclo', 'codigo', 'nombre']))} · {comoTexto(estadoCicloDe(ciclo))}
+                    </option>
+                  );
+                })}
+              </select>
+              <div className="relative w-full sm:w-80">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="search"
+                  value={busquedaSolicitudes}
+                  onChange={evento => setBusquedaSolicitudes(evento.target.value)}
+                  placeholder="Buscar por docente, materia, carnet o estudiante..."
+                  className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm text-gray-900 outline-none transition-colors placeholder:text-gray-400 focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10"
+                />
+              </div>
+              {cargandoSolicitudes && <span className="whitespace-nowrap text-xs text-gray-400">Cargando...</span>}
+            </div>
           </section>
 
           {!cargandoSolicitudes && gruposSolicitudes.length === 0 && (
@@ -585,10 +725,37 @@ const GestionEvaluacionesSolicitudes = () => {
           )}
 
           <div className="space-y-6">
-            {gruposSolicitudes.map((grupo, indice) => {
-              const pendiente = grupo.estado === 'PENDIENTE';
+            {gruposSolicitudes.map(grupo => {
+              const alumnosPendientes = grupo.alumnos.filter(alumno =>
+                comoTexto(alumno.estadoSolicitud || grupo.estado, '') === 'PENDIENTE'
+              );
+              const idsPendientes = alumnosPendientes
+                .map(alumno => String(idSolicitudDe(alumno)))
+                .filter(Boolean);
+              const seleccionados = (seleccionadosPorTarjeta[grupo.clave] ?? [])
+                .filter(id => idsPendientes.includes(String(id)));
+              const todosSeleccionados = idsPendientes.length > 0 && seleccionados.length === idsPendientes.length;
+              const algunosSeleccionados = seleccionados.length > 0 && !todosSeleccionados;
+              const cantidadSeleccionados = seleccionados.length;
+              const alternarTodo = () => {
+                setSeleccionadosPorTarjeta(anterior => ({
+                  ...anterior,
+                  [grupo.clave]: todosSeleccionados ? [] : idsPendientes,
+                }));
+              };
+              const alternarUno = id => {
+                setSeleccionadosPorTarjeta(anterior => {
+                  const actuales = anterior[grupo.clave] ?? [];
+                  return {
+                    ...anterior,
+                    [grupo.clave]: actuales.includes(String(id))
+                      ? actuales.filter(item => item !== String(id))
+                      : [...actuales, String(id)],
+                  };
+                });
+              };
               return (
-                <article key={`${grupo.docente}-${grupo.grupo}-${grupo.evaluacion}-${indice}`} className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+                <article key={grupo.clave} className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
                   <header className="flex flex-col gap-4 border-b border-gray-200 bg-gray-50/60 px-6 py-4 lg:flex-row lg:items-start lg:justify-between">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -608,21 +775,23 @@ const GestionEvaluacionesSolicitudes = () => {
                         Cierre original: {grupo.fechaCierre} · Solicitado: {grupo.fechaSolicitud}
                       </p>
                     </div>
-                    {pendiente && (
+                    {idsPendientes.length > 0 && (
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={() => abrirModal(true, grupo.ids)}
-                          className="rounded-xl bg-gray-900 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-gray-800"
+                          disabled={cantidadSeleccionados === 0}
+                          onClick={() => abrirModal(true, seleccionados, grupo)}
+                          className={`rounded-xl bg-gray-900 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-gray-800 ${cantidadSeleccionados === 0 ? 'cursor-not-allowed opacity-50' : ''}`}
                         >
-                          Aprobar (48h)
+                          Aprobar seleccionados ({cantidadSeleccionados})
                         </button>
                         <button
                           type="button"
-                          onClick={() => abrirModal(false, grupo.ids)}
-                          className="rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-xs font-bold text-gray-900 shadow-sm transition-colors hover:bg-gray-50"
+                          disabled={cantidadSeleccionados === 0}
+                          onClick={() => abrirModal(false, seleccionados, grupo)}
+                          className={`rounded-xl border border-red-200 bg-white px-4 py-2.5 text-xs font-bold text-red-700 shadow-sm transition-colors hover:bg-red-50 ${cantidadSeleccionados === 0 ? 'cursor-not-allowed opacity-50' : ''}`}
                         >
-                          Rechazar
+                          Rechazar seleccionados ({cantidadSeleccionados})
                         </button>
                       </div>
                     )}
@@ -633,27 +802,79 @@ const GestionEvaluacionesSolicitudes = () => {
                       <span className="font-bold">Justificante del docente:</span> {grupo.motivo}
                     </div>
 
+                    {estadoFiltro !== 'PENDIENTE' && grupo.respuestas.length > 0 && (
+                      <div className="mt-3 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Respuesta administrativa</p>
+                        <div className="mt-2 space-y-2">
+                          {grupo.respuestas.map((respuestaItem, indiceRespuesta) => (
+                            <div key={indiceRespuesta} className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <EstadoPill estado={respuestaItem.estado} />
+                                <span className="text-sm text-gray-700">{respuestaItem.respuestaAdmin}</span>
+                              </div>
+                              <span className="text-xs text-gray-500">{respuestaItem.fechaResolucion}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="mt-4 overflow-hidden rounded-xl border border-gray-200">
                       <table className="w-full text-sm">
                         <thead className="bg-gray-50">
                           <tr>
-                            <th className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500">Carnet</th>
+                            <th className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                              <div className="flex items-center gap-3">
+                                {idsPendientes.length > 0 && (
+                                  <input
+                                    type="checkbox"
+                                    checked={todosSeleccionados}
+                                    ref={nodo => { if (nodo) nodo.indeterminate = algunosSeleccionados; }}
+                                    onChange={alternarTodo}
+                                    aria-label="Seleccionar todo"
+                                    className="h-4 w-4 cursor-pointer rounded border-gray-300 accent-gray-900"
+                                  />
+                                )}
+                                <span>Carnet</span>
+                              </div>
+                            </th>
                             <th className="px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-gray-500">Estudiante</th>
                             <th className="px-4 py-3 text-center text-[11px] font-bold uppercase tracking-wider text-gray-500">Nota actual</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
-                          {grupo.alumnos.map((alumno, indiceAlumno) => (
-                              <tr key={`${grupo.evaluacion}-${indiceAlumno}`} className="hover:bg-gray-50/50">
-                                <td className="px-4 py-3 font-mono text-xs text-gray-600">
-                                  {comoTexto(obtenerDato(alumno, ['carnet', 'carnetEstudiante']))}
+                          {grupo.alumnos.map((alumno, indiceAlumno) => {
+                            const idAlumno = idSolicitudDe(alumno);
+                            const esPendiente = comoTexto(alumno.estadoSolicitud || grupo.estado, '') === 'PENDIENTE';
+                            const marcado = seleccionados.includes(String(idAlumno));
+                            return (
+                              <tr
+                                key={`${grupo.evaluacion}-${idAlumno || indiceAlumno}`}
+                                className={marcado ? 'bg-gray-50' : 'hover:bg-gray-50/50'}
+                              >
+                                <td className="px-4 py-3">
+                                  <div className="flex items-center gap-3">
+                                    {esPendiente && (
+                                      <input
+                                        type="checkbox"
+                                        checked={marcado}
+                                        onChange={() => alternarUno(idAlumno)}
+                                        aria-label={`Seleccionar a ${alumnoDe(alumno)}`}
+                                        className="h-4 w-4 cursor-pointer rounded border-gray-300 accent-gray-900"
+                                      />
+                                    )}
+                                    <span className="font-mono text-xs text-gray-600">
+                                      {comoTexto(obtenerDato(alumno, ['carnet', 'carnetEstudiante']))}
+                                    </span>
+                                  </div>
                                 </td>
                                 <td className="px-4 py-3 font-medium text-gray-900">{alumnoDe(alumno)}</td>
                                 <td className="px-4 py-3 text-center font-bold text-gray-900">
                                   {comoTexto(obtenerDato(alumno, ['notaActual', 'nota', 'calificacionActual']))}
                                 </td>
                               </tr>
-                            ))}
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -668,30 +889,62 @@ const GestionEvaluacionesSolicitudes = () => {
 
       {modal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl">
-            <div className="border-b border-gray-200 bg-gray-50 px-6 py-4">
-              <h2 className="text-lg font-extrabold text-gray-900">
-                {modal.aprobar ? 'Aprobar solicitudes (48 h)' : 'Rechazar solicitudes'}
-              </h2>
-              <p className="mt-1 text-xs text-gray-500">
-                La respuesta se aplicará a {modal.ids.length} solicitud(es).
-              </p>
+          <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-gray-50 px-6 py-4">
+              <div>
+                <h2 className="text-lg font-extrabold text-gray-900">
+                  {modal.aprobar ? 'Aprobar solicitud (48h)' : 'Rechazar solicitud'}
+                </h2>
+                <p className="mt-1 text-xs text-gray-500">
+                  La resolución se aplicará a {modal.alumnos.length} estudiante(s) seleccionado(s).
+                </p>
+              </div>
+              <EstadoPill estado={modal.aprobar ? 'APROBADA' : 'RECHAZADA'} />
             </div>
-            <div className="px-6 py-5">
-              <label className="mb-2 ml-1 block text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                Observación / respuesta *
-              </label>
-              <textarea
-                rows={4}
-                maxLength={MAX_CARACTERES}
-                value={respuesta}
-                onChange={evento => setRespuesta(evento.target.value)}
-                placeholder="Escribe la justificación de la resolución..."
-                className="w-full resize-none rounded-xl border border-gray-200 px-4 py-3 text-sm text-gray-900 outline-none transition-colors focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10"
-              />
-              <p className="mt-2 text-right text-[11px] text-gray-400">
-                {respuesta.trim().length}/{MAX_CARACTERES} caracteres (mínimo {MIN_CARACTERES})
-              </p>
+            <div className="max-h-[70vh] space-y-5 overflow-y-auto px-6 py-5">
+              <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm">
+                <p><span className="font-bold text-gray-900">Docente:</span> {modal.docente}</p>
+                <p className="mt-1"><span className="font-bold text-gray-900">Materia:</span> {modal.materia}</p>
+                <p className="mt-1"><span className="font-bold text-gray-900">Evaluación:</span> {modal.evaluacion}</p>
+                <div className="mt-3 border-t border-gray-200 pt-3">
+                  <p className="font-bold text-gray-900">Estudiantes seleccionados ({modal.alumnos.length})</p>
+                  <ul className="mt-1 space-y-1 text-xs text-gray-600">
+                    {modal.alumnos.map((alumno, indice) => (
+                      <li key={indice}>
+                        {alumnoDe(alumno)} · <span className="font-mono">{comoTexto(obtenerDato(alumno, ['carnet', 'carnetEstudiante']))}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+              <div>
+                <label className="mb-2 ml-1 block text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                  Justificante / Observación administrativa *
+                </label>
+                <textarea
+                  rows={4}
+                  maxLength={MAX_CARACTERES}
+                  value={respuesta}
+                  onChange={evento => setRespuesta(evento.target.value)}
+                  placeholder="Escribe la justificación de la resolución..."
+                  className="w-full resize-none rounded-xl border border-gray-200 px-4 py-3 text-sm text-gray-900 outline-none transition-colors focus:border-gray-900 focus:ring-2 focus:ring-gray-900/10"
+                />
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {SUGERENCIAS[modal.aprobar ? 'aprobar' : 'rechazar'].map(sugerencia => (
+                    <button
+                      key={sugerencia}
+                      type="button"
+                      onClick={() => setRespuesta(sugerencia)}
+                      className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50"
+                    >
+                      {sugerencia}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-right text-[11px] text-gray-400">
+                  {respuesta.trim().length}/{MAX_CARACTERES} caracteres (mínimo {MIN_CARACTERES})
+                </p>
+              </div>
             </div>
             <div className="flex justify-end gap-3 border-t border-gray-200 bg-gray-50 px-6 py-4">
               <button
@@ -706,9 +959,7 @@ const GestionEvaluacionesSolicitudes = () => {
                 type="button"
                 onClick={confirmarResolucion}
                 disabled={resolviendo || respuesta.trim().length < MIN_CARACTERES}
-                className={`rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors disabled:opacity-50 ${
-                  modal.aprobar ? 'bg-gray-900 hover:bg-gray-800' : 'bg-red-600 hover:bg-red-700'
-                }`}
+                className="rounded-xl bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {resolviendo ? 'Procesando...' : modal.aprobar ? 'Confirmar aprobación' : 'Confirmar rechazo'}
               </button>

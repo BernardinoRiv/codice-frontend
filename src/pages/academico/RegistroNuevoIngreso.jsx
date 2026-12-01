@@ -301,6 +301,10 @@ export default function RegistroNuevoIngreso() {
   const [comprobanteBeca, setComprobanteBeca] = useState(null);
   const urlComprobanteLocalRef = useRef(null);
 
+  const [verificacionAranceles, setVerificacionAranceles] = useState(null);
+  const [cargandoAranceles, setCargandoAranceles] = useState(false);
+  const [errorAranceles, setErrorAranceles] = useState('');
+
   const [formData, setFormData] = useState({
     idPersona: null, idTipoDocumento: '', numeroDocumento: '', nombres: '', apellidos: '',
     fechaNacimiento: '', sexo: '', telefono: '', correoPersonal: '', idDepartamento: '', idDistrito: '', direccion: '',
@@ -310,6 +314,51 @@ export default function RegistroNuevoIngreso() {
 
   const idSedeRegistro = sedeRestringida ? sedeAsignada : formData.idSede;
   const [carrerasSede, setCarrerasSede] = useState([]);
+
+  const idBeneficioEfectivo = tipoBeca !== '1'
+    ? Number(tipoBeca)
+    : (promocionSeleccionada !== '' && promocionSeleccionada !== '0' ? Number(promocionSeleccionada) : 1);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const verificarAranceles = async () => {
+      if (!formData.idCarreraSede) {
+        setVerificacionAranceles(null);
+        setCargandoAranceles(false);
+        setErrorAranceles('');
+        return;
+      }
+
+      setCargandoAranceles(true);
+      setErrorAranceles('');
+      try {
+        const token = localStorage.getItem('token');
+        const res = await fetch(`${import.meta.env.VITE_API_URL}/api/v1/nuevo-ingreso/verificar-aranceles?idCarreraSede=${formData.idCarreraSede}&tipoBeca=${idBeneficioEfectivo}`, {
+          signal: controller.signal,
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const data = await res.json().catch(() => ({}));
+        if (controller.signal.aborted) return;
+
+        if (res.ok) {
+          setVerificacionAranceles(data?.data ?? data ?? {});
+          setErrorAranceles('');
+        } else {
+          setVerificacionAranceles(null);
+          setErrorAranceles(data?.mensaje || 'No hay aranceles configurados para este nivel académico en el ciclo activo.');
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setVerificacionAranceles(null);
+          setErrorAranceles('No hay aranceles configurados para este nivel académico en el ciclo activo.');
+        }
+      } finally {
+        if (!controller.signal.aborted) setCargandoAranceles(false);
+      }
+    };
+    verificarAranceles();
+    return () => controller.abort();
+  }, [formData.idCarreraSede, tipoBeca, promocionSeleccionada, idBeneficioEfectivo]);
 
   useEffect(() => {
     if (!idSedeRegistro) return;
@@ -561,6 +610,9 @@ export default function RegistroNuevoIngreso() {
       urlComprobanteLocalRef.current = null;
     }
     setComprobanteBeca(null);
+    setVerificacionAranceles(null);
+    setCargandoAranceles(false);
+    setErrorAranceles('');
     setDocumentoVerificado(false);
     setPersonaExistente(false);
     setTipoBeca('1');
@@ -570,6 +622,12 @@ export default function RegistroNuevoIngreso() {
       fechaNacimiento: '', sexo: '', telefono: '', correoPersonal: '', idDepartamento: '', idDistrito: '', direccion: '',
       idCarreraSede: '', idPensum: '', idGruposSeleccionados: []
     }));
+  };
+
+  const cerrarComprobante = () => {
+    if (comprobanteBeca?.local && comprobanteBeca.url) URL.revokeObjectURL(comprobanteBeca.url);
+    if (urlComprobanteLocalRef.current === comprobanteBeca?.url) urlComprobanteLocalRef.current = null;
+    setComprobanteBeca(null);
   };
 
   const handleTipoDocumentoChange = (val) => {
@@ -697,6 +755,10 @@ export default function RegistroNuevoIngreso() {
 
   const handlePreSubmit = (e) => {
     e.preventDefault();
+    if (errorAranceles) {
+      toast.error('Aranceles sin verificar', { description: errorAranceles });
+      return;
+    }
     if (!validarContactoNacimiento()) return;
     if (personaExistente) return;
     if (!esTelefonoValido(formData.telefono)) {
@@ -711,17 +773,16 @@ export default function RegistroNuevoIngreso() {
   };
 
   const handleConfirmar = async () => {
+    if (errorAranceles) {
+      toast.error('Aranceles sin verificar', { description: errorAranceles });
+      return;
+    }
     if (isLoading || !validarContactoNacimiento()) return;
     setIsLoading(true);
     try {
       const token = localStorage.getItem('token');
       
-      let idBeneficioFinal = 1; 
-      if (tipoBeca !== '1') {
-          idBeneficioFinal = Number(tipoBeca);
-      } else if (promocionSeleccionada !== '0' && promocionSeleccionada !== '') {
-          idBeneficioFinal = Number(promocionSeleccionada);
-      }
+      const idBeneficioFinal = idBeneficioEfectivo;
 
       const res = await fetch(`${import.meta.env.VITE_API_URL}/api/v1/nuevo-ingreso/pre-matricula`, {
         method: 'POST',
@@ -776,6 +837,17 @@ export default function RegistroNuevoIngreso() {
 
   const getFinanzas = () => {
     const redondear = valor => Math.round((valor + Number.EPSILON) * 100) / 100;
+    const desdeRespuesta = valor => {
+      if (valor === null || valor === undefined || valor === '') return null;
+      return numeroArancel(String(valor).replace(/[$,]/g, ''));
+    };
+    const textoRespuesta = (valor, respaldo) => (valor === null || valor === undefined || valor === '' ? respaldo : String(valor));
+    const beneficioLocal = tipoBeca === '2'
+      ? 'Franja Becaria'
+      : tipoBeca === '3'
+        ? 'Beca Completa (100%)'
+        : (beneficiosDb.find(b => String(b.id) === String(promocionSeleccionada))?.nombre || 'Ninguna');
+
     const matricula = arancelesCiclo.matricula;
     const cuotaBase = arancelesCiclo.cuota;
     const subsidioDesdeArancel = cuotaBase - arancelesCiclo.cuotaFranja;
@@ -828,7 +900,7 @@ export default function RegistroNuevoIngreso() {
       ? 0
       : Math.max(0, redondear(matricula - descMatricula + cuotaInicial - descUnitarioPromo));
 
-    return {
+    const resultadoLocal = {
       nivel: arancelesCiclo.nivel,
       matricula,
       cuotaBase,
@@ -841,7 +913,53 @@ export default function RegistroNuevoIngreso() {
       descuento,
       total,
       pagoInicial,
-      cubiertoTerceros: tipoBeca === '4' ? subtotal : 0
+      cubiertoTerceros: tipoBeca === '4' ? subtotal : 0,
+      matriculaNeta: Math.max(0, redondear(matricula - descMatricula)),
+      cuotaMensualBase: cuotaBase,
+      descuentoCuota: tipoBeca === '2' ? subsidioUnitario : descUnitarioPromo,
+      cuotaNeta: cuotaBecada,
+      numeroCuotas: 6,
+      totalCiclo: total,
+      nivelAcademico: arancelesCiclo.nivel,
+      codigoCiclo: cicloActivoStr || 'ciclo activo',
+      beneficio: beneficioLocal
+    };
+
+    if (!verificacionAranceles) return resultadoLocal;
+
+    const matriculaOficial = desdeRespuesta(verificacionAranceles.matricula) ?? matricula;
+    const descuentoMatriculaOficial = desdeRespuesta(verificacionAranceles.descuentoMatricula) ?? descMatricula;
+    const matriculaNetaOficial = desdeRespuesta(verificacionAranceles.matriculaNeta) ?? Math.max(0, redondear(matriculaOficial - descuentoMatriculaOficial));
+    const cuotaMensualBaseOficial = desdeRespuesta(verificacionAranceles.cuotaMensualBase) ?? cuotaBase;
+    const descuentoCuotaOficial = desdeRespuesta(verificacionAranceles.descuentoCuota) ?? (tipoBeca === '2' ? subsidioUnitario : descUnitarioPromo);
+    const cuotaNetaOficial = desdeRespuesta(verificacionAranceles.cuotaNeta) ?? Math.max(0, redondear(cuotaMensualBaseOficial - descuentoCuotaOficial));
+    const numeroCuotasOficial = Math.max(1, Math.round(desdeRespuesta(verificacionAranceles.numeroCuotas) ?? 6));
+    const totalCicloOficial = desdeRespuesta(verificacionAranceles.totalCiclo) ?? Math.max(0, redondear(matriculaNetaOficial + (cuotaNetaOficial * numeroCuotasOficial)));
+    const pagoInicialOficial = desdeRespuesta(verificacionAranceles.pagoInicial) ?? Math.max(0, redondear(matriculaNetaOficial + cuotaNetaOficial));
+    const nivelOficial = textoRespuesta(verificacionAranceles.nivelAcademico, arancelesCiclo.nivel).toUpperCase();
+
+    return {
+      ...resultadoLocal,
+      nivel: nivelOficial,
+      nivelAcademico: nivelOficial,
+      codigoCiclo: textoRespuesta(verificacionAranceles.codigoCiclo, cicloActivoStr || 'ciclo activo'),
+      beneficio: textoRespuesta(verificacionAranceles.beneficio, beneficioLocal),
+      matricula: matriculaOficial,
+      descuentoMatricula: descuentoMatriculaOficial,
+      matriculaNeta: matriculaNetaOficial,
+      cuotaBase: cuotaMensualBaseOficial,
+      cuotaMensualBase: cuotaMensualBaseOficial,
+      descuentoCuota: descuentoCuotaOficial,
+      cuotaNeta: cuotaNetaOficial,
+      cuotaBecada: cuotaNetaOficial,
+      subsidioUnitario: descuentoCuotaOficial,
+      numeroCuotas: numeroCuotasOficial,
+      subtotal: redondear(matriculaOficial + (cuotaMensualBaseOficial * numeroCuotasOficial)),
+      descuento: redondear(descuentoMatriculaOficial + (descuentoCuotaOficial * numeroCuotasOficial)),
+      total: totalCicloOficial,
+      totalCiclo: totalCicloOficial,
+      pagoInicial: pagoInicialOficial,
+      cubiertoTerceros: tipoBeca === '4' ? totalCicloOficial : resultadoLocal.cubiertoTerceros
     };
   };
 
@@ -869,7 +987,7 @@ export default function RegistroNuevoIngreso() {
   const getStatus1 = () => (c1 === 6 && documentoVerificado) ? { state: 'complete' } : (c1 > 0 ? { state: 'active', pct: Math.round((c1 / 6) * 100) } : { state: 'idle' });
   const getStatus2 = () => (c2 === 5 && documentoVerificado) ? { state: 'complete' } : (c2 > 0 ? { state: 'active', pct: Math.round((c2 / 5) * 100) } : { state: 'idle' });
   const getStatus3 = () => personaExistente ? { state: 'idle' } : (c3 === 4 && documentoVerificado) ? { state: 'complete' } : (c3 > 0 ? { state: 'active', pct: Math.round((c3 / 4) * 100) } : { state: 'idle' });
-  const isReady = (c1 === 6 && c2 === 5 && c3 === 4 && documentoVerificado && !personaExistente);
+  const isReady = (c1 === 6 && c2 === 5 && c3 === 4 && documentoVerificado && !personaExistente && Boolean(verificacionAranceles) && !cargandoAranceles && !errorAranceles);
 
   const st1 = getStatus1(); const st2 = getStatus2(); const st3 = getStatus3();
 
@@ -919,7 +1037,8 @@ export default function RegistroNuevoIngreso() {
   ];
   const opcionesTipoBeca = catalogoTiposBeca.filter(opcion => {
     const nombre = normalizarBusqueda(opcion?.nombre);
-    return !nombre.includes('tercero') && !nombre.includes('externa');
+    return !nombre.includes('tercero') && !nombre.includes('externa')
+      && String(opcion?.id) !== '3' && !nombre.includes('beca completa');
   });
 
   return (
@@ -976,6 +1095,30 @@ export default function RegistroNuevoIngreso() {
               </div>
             )}
           </div>
+
+          {comprobanteBeca && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-extrabold text-slate-900">Constancia de beneficio académico generada</h3>
+                  <p className="mt-1 text-xs font-medium leading-relaxed text-slate-600">
+                    El documento refleja los aranceles verificados del ciclo y puede abrirse o descargarse en PDF.
+                  </p>
+                </div>
+                <button type="button" onClick={cerrarComprobante} className="text-[11px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-900 transition-colors">
+                  Cerrar aviso
+                </button>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button type="button" onClick={() => window.open(comprobanteBeca.url, '_blank', 'noopener,noreferrer')} className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold uppercase tracking-wider hover:bg-slate-800 transition-colors shadow-sm">
+                  Abrir constancia PDF
+                </button>
+                <a href={comprobanteBeca.url} download="constancia-beca.pdf" className="px-5 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-900 text-xs font-extrabold uppercase tracking-wider hover:bg-slate-50 transition-colors shadow-sm">
+                  Descargar PDF
+                </a>
+              </div>
+            </div>
+          )}
 
           <div className={`transition-opacity duration-300 ${!documentoVerificado ? 'opacity-40 pointer-events-none' : 'opacity-100'}`}>
             <h3 className={sectionTitleClass}><div className="w-1.5 h-1.5 rounded-full bg-slate-900"></div> Datos biográficos y de contacto {personaExistente && <span className="ml-2 text-[10px] bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full font-bold">Bloqueado</span>}</h3>
@@ -1075,14 +1218,59 @@ export default function RegistroNuevoIngreso() {
                  )}
                </div>
                
-                <div className="mb-4 flex flex-wrap items-center gap-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider bg-slate-900 text-white px-2.5 py-1 rounded-md">
-                    Nivel: {finanzas.nivel === 'POSGRADO' ? 'Posgrado' : 'Pregrado'}
-                  </span>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-md">
-                    Arancel {cicloActivoStr || 'del ciclo activo'}
-                  </span>
-                </div>
+                 <div className="mb-4 flex flex-wrap items-center gap-2">
+                   <span className="text-[10px] font-extrabold uppercase tracking-wider bg-slate-900 text-white px-2.5 py-1 rounded-md">
+                     Nivel: {finanzas.nivelAcademico === 'POSGRADO' ? 'Posgrado' : 'Pregrado'}
+                   </span>
+                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-md">
+                     Arancel {finanzas.codigoCiclo || cicloActivoStr || 'del ciclo activo'}
+                   </span>
+                   {cargandoAranceles && (
+                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-md">
+                       Verificando aranceles del ciclo...
+                     </span>
+                   )}
+                   {verificacionAranceles && !errorAranceles && (
+                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
+                       ✓ Aranceles verificados con el ciclo ({finanzas.codigoCiclo})
+                     </span>
+                   )}
+                 </div>
+
+                 {errorAranceles && (
+                   <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">
+                     <p className="text-xs font-extrabold">No es posible generar el mandamiento de pago</p>
+                     <p className="mt-1 text-xs font-medium leading-relaxed">{errorAranceles}</p>
+                   </div>
+                 )}
+
+                 {verificacionAranceles && !errorAranceles && (
+                   <div className="mb-4 grid grid-cols-1 gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 sm:grid-cols-2">
+                     <div>
+                       <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Matrícula</p>
+                       <p className="mt-1 text-sm font-extrabold text-slate-900">${finanzas.matricula.toFixed(2)}</p>
+                       {finanzas.descuentoMatricula > 0 ? (
+                         <p className="mt-1 text-[11px] font-semibold text-emerald-800">
+                           Descuento -${finanzas.descuentoMatricula.toFixed(2)} · Neta ${finanzas.matriculaNeta.toFixed(2)}
+                         </p>
+                       ) : (
+                         <p className="mt-1 text-[11px] font-medium text-slate-600">Sin descuento aplicado</p>
+                       )}
+                     </div>
+                     <div>
+                       <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">{finanzas.numeroCuotas} cuotas</p>
+                       <p className="mt-1 text-sm font-extrabold text-slate-900">
+                         ${finanzas.cuotaMensualBase.toFixed(2)} c/u {finanzas.descuentoCuota > 0 && `→ $${finanzas.cuotaNeta.toFixed(2)} c/u`}
+                       </p>
+                       {finanzas.descuentoCuota > 0 && (
+                         <p className="mt-1 text-[11px] font-semibold text-emerald-800">
+                           Subsidio/descuento -${finanzas.descuentoCuota.toFixed(2)} por cuota
+                         </p>
+                       )}
+                     </div>
+                   </div>
+                 )}
+
 
                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-3">
                   {tipoBeca === '1' && (
@@ -1144,15 +1332,6 @@ export default function RegistroNuevoIngreso() {
                     </>
                   )}
 
-                  {comprobanteBeca && (
-                    <button
-                      type="button"
-                      onClick={() => window.open(comprobanteBeca.url, '_blank', 'noopener,noreferrer')}
-                      className="w-full py-2.5 mt-1 bg-emerald-600 text-white text-xs font-extrabold uppercase tracking-wider rounded-lg hover:bg-emerald-700 transition-colors"
-                    >
-                      Abrir comprobante PDF de beca
-                    </button>
-                  )}
                 </div>
 
              </div>
@@ -1228,12 +1407,25 @@ export default function RegistroNuevoIngreso() {
                 <div className="flex justify-between items-center gap-4 pt-0.5"><span className="text-slate-500 font-bold uppercase tracking-wider text-[10px]">Materias a cursar</span><span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 rounded-md font-bold text-[11px]">{formData.idGruposSeleccionados.length} seleccionadas</span></div>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-5 space-y-3 mb-6">
-                <div className="flex justify-between items-center text-sm"><span className="text-slate-500 font-bold uppercase tracking-wider text-[10px]">Pago inicial requerido</span><span className="font-black text-xl text-slate-900">${finanzas.pagoInicial.toFixed(2)}</span></div>
-                {tipoBeca === '3' && (<div className="flex justify-between items-center text-[11px]"><span className="text-emerald-700 font-semibold">Beca 100% · total del ciclo</span><span className="text-emerald-700 font-bold">${finanzas.total.toFixed(2)}</span></div>)}
-                {tipoBeca === '4' && (<div className="flex justify-between items-center text-[11px]"><span className="text-blue-700 font-semibold">Cubierto por entidad externa</span><span className="text-blue-700 font-bold">${finanzas.cubiertoTerceros.toFixed(2)}</span></div>)}
-                {tipoBeca !== '3' && tipoBeca !== '4' && finanzas.descuento > 0 && (<div className="flex justify-between items-center text-[11px]"><span className="text-slate-400 font-medium">Subtotal sin descuento</span><span className="text-slate-400 font-medium line-through">${finanzas.subtotal.toFixed(2)}</span></div>)}
-              </div>
+               <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-5 space-y-3 mb-6">
+                 <div className="flex justify-between items-center text-sm"><span className="text-slate-500 font-bold uppercase tracking-wider text-[10px]">Pago inicial requerido</span><span className="font-black text-xl text-slate-900">${finanzas.pagoInicial.toFixed(2)}</span></div>
+                 <div className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-slate-200 pt-3 text-[10px] font-medium">
+                   <span className="text-slate-500 font-bold uppercase tracking-wider">Beneficio</span><span className="text-slate-900 font-bold text-right break-words">{finanzas.beneficio}</span>
+                   <span className="text-slate-500 font-bold uppercase tracking-wider">Nivel / ciclo</span><span className="text-slate-900 font-bold text-right">{finanzas.nivelAcademico} · {finanzas.codigoCiclo}</span>
+                   <span className="text-slate-500 font-bold uppercase tracking-wider">Matrícula</span><span className="text-slate-900 font-bold text-right">${finanzas.matricula.toFixed(2)}</span>
+                   <span className="text-slate-500 font-bold uppercase tracking-wider">Desc. matrícula</span><span className="text-emerald-700 font-bold text-right">-${finanzas.descuentoMatricula.toFixed(2)}</span>
+                   <span className="text-slate-500 font-bold uppercase tracking-wider">Matrícula neta</span><span className="text-slate-900 font-bold text-right">${finanzas.matriculaNeta.toFixed(2)}</span>
+                   <span className="text-slate-500 font-bold uppercase tracking-wider">Cuota base</span><span className="text-slate-900 font-bold text-right">${finanzas.cuotaMensualBase.toFixed(2)}</span>
+                   <span className="text-slate-500 font-bold uppercase tracking-wider">Desc. por cuota</span><span className="text-emerald-700 font-bold text-right">-${finanzas.descuentoCuota.toFixed(2)}</span>
+                   <span className="text-slate-500 font-bold uppercase tracking-wider">Cuota neta</span><span className="text-slate-900 font-bold text-right">${finanzas.cuotaNeta.toFixed(2)}</span>
+                   <span className="text-slate-500 font-bold uppercase tracking-wider">Cuotas</span><span className="text-slate-900 font-bold text-right">{finanzas.numeroCuotas}</span>
+                   <span className="text-slate-500 font-bold uppercase tracking-wider">Total del ciclo</span><span className="text-slate-900 font-bold text-right">${finanzas.totalCiclo.toFixed(2)}</span>
+                 </div>
+                 {tipoBeca === '3' && (<div className="flex justify-between items-center text-[11px]"><span className="text-emerald-700 font-semibold">Beca 100% · total del ciclo</span><span className="text-emerald-700 font-bold">${finanzas.total.toFixed(2)}</span></div>)}
+                 {tipoBeca === '4' && (<div className="flex justify-between items-center text-[11px]"><span className="text-blue-700 font-semibold">Cubierto por entidad externa</span><span className="text-blue-700 font-bold">${finanzas.cubiertoTerceros.toFixed(2)}</span></div>)}
+                 {tipoBeca !== '3' && tipoBeca !== '4' && finanzas.descuento > 0 && (<div className="flex justify-between items-center text-[11px]"><span className="text-slate-400 font-medium">Subtotal sin descuento</span><span className="text-slate-400 font-medium line-through">${finanzas.subtotal.toFixed(2)}</span></div>)}
+               </div>
+
 
               <p className="text-xs text-slate-600 font-medium leading-relaxed mb-6">
                 {tipoBeca === '3'
