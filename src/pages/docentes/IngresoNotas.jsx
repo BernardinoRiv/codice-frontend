@@ -35,6 +35,7 @@ const IngresoNotas = () => {
   const [todosLosAlumnos, setTodosLosAlumnos] = useState(false);
   const [motivoSolicitud, setMotivoSolicitud] = useState('');
   const [enviandoSolicitud, setEnviandoSolicitud] = useState(false);
+  const [evaluacionBarSeleccionada, setEvaluacionBarSeleccionada] = useState('');
   const [ahora] = useState(() => Date.now());
 
   useEffect(() => () => { cargaRef.current++; archivoRef.current++; }, []);
@@ -51,7 +52,7 @@ const IngresoNotas = () => {
     archivoRef.current++;
     setInscripciones([]); setEvaluaciones([]); setCalificaciones({});
     setMostrarModalCarga(false); setArchivoSeleccionado(null); setHayCambios(false);
-    setModoEdicionGlobal(false); setTerminoBusqueda('');
+    setModoEdicionGlobal(false); setTerminoBusqueda(''); setEvaluacionBarSeleccionada('');
     setGrupoSeleccionado(valor ? Number(valor) : null);
   };
 
@@ -173,6 +174,29 @@ const IngresoNotas = () => {
     
     const diasRestantes = Math.ceil((fin - ahora) / (1000 * 60 * 60 * 24));
     return { estado: 'activo', mensaje: diasRestantes > 0 ? `Vence en ${diasRestantes} día${diasRestantes !== 1 ? 's' : ''}` : 'Vence hoy', puedeEditar: true, puedePublicar: true };
+  };
+
+  const getPonderacionEvaluacion = (evalItem) => {
+    const ponderacion = evalItem?.ponderacion ?? evalItem?.porcentaje ?? evalItem?.peso;
+    const numeroPonderacion = Number(String(ponderacion ?? '').replace('%', ''));
+    if (Number.isFinite(numeroPonderacion) && numeroPonderacion > 0) {
+      return String(numeroPonderacion <= 1 ? numeroPonderacion * 100 : numeroPonderacion);
+    }
+    if (evalItem?.tipoEvaluacion === 'LABORATORIO') return '40';
+    if (evalItem?.tipoEvaluacion === 'PARCIAL') return '60';
+    return '';
+  };
+
+  const getBadgeEstadoEvaluacion = (evalItem) => {
+    const estadoManual = String(evalItem?.estado ?? '').toUpperCase();
+    if (evalItem?.habilitada === true || evalItem?.habilitadaPorSolicitud === true || estadoManual === 'HABILITADA') {
+      return { etiqueta: 'Habilitada', clases: 'border-emerald-200 bg-emerald-50 text-emerald-700' };
+    }
+    const estado = getEstadoEvaluacion(evalItem);
+    if (estado.estado === 'finalizado') return { etiqueta: 'Cerrada', clases: 'border-slate-200 bg-slate-100 text-slate-600' };
+    if (estado.estado === 'activo') return { etiqueta: 'Abierta', clases: 'border-blue-200 bg-blue-50 text-blue-700' };
+    if (estado.estado === 'no_iniciado') return { etiqueta: 'Programada', clases: 'border-slate-200 bg-slate-100 text-slate-500' };
+    return { etiqueta: 'Sin configurar', clases: 'border-slate-200 bg-slate-100 text-slate-500' };
   };
 
   const formatearFechaHora = (valor) => {
@@ -688,7 +712,7 @@ const IngresoNotas = () => {
     if (!solicitudEvaluacion || enviandoSolicitud) return;
     if (!alumnosSeleccionados.length) return toast.error('Selecciona al menos un alumno.');
     if (motivoSolicitud.trim().length < MIN_CARACTERES) {
-      return toast.error(`El justificante debe tener al menos ${MIN_CARACTERES} caracteres.`);
+      return toast.error(`Usa al menos ${MIN_CARACTERES} caracteres.`);
     }
 
     const tipo = solicitudEvaluacion.tipoEvaluacion || (Number(solicitudEvaluacion.idTipoEvaluacion) === 1 ? 'LABORATORIO' : 'PARCIAL');
@@ -716,11 +740,11 @@ const IngresoNotas = () => {
       const texto = await response.text();
       const data = texto ? JSON.parse(texto) : {};
       if (!response.ok || data.exito === false) throw new Error(data.mensaje || data.message || `Error ${response.status}`);
-      toast.success('Solicitud enviada', { description: 'El registro académico revisará la modificación.' });
+      toast.success('Solicitud enviada.');
       cerrarModalSolicitud();
       await cargarDatosGrupo();
     } catch (error) {
-      toast.error('No se pudo enviar la solicitud', { description: error.message });
+      toast.error(error.message || 'No se pudo enviar la solicitud.');
     } finally {
       setEnviandoSolicitud(false);
     }
@@ -735,6 +759,9 @@ const IngresoNotas = () => {
 
   const hayEvaluacionesActivas = evaluaciones.some(ev => getEstadoEvaluacion(ev).estado === 'activo');
   const evaluacionesCerradasSolicitables = evaluaciones.filter(ev => ev.vencida === true && ev.puedeSolicitarModificacion === true);
+  const evaluacionBar = evaluacionesCerradasSolicitables.find(ev => String(ev.idEvaluacion) === String(evaluacionBarSeleccionada))
+    ?? evaluacionesCerradasSolicitables[0]
+    ?? null;
   const hayCalificacionesAutorizadas = Object.values(calificaciones).some(calif => estaHabilitadaPorSolicitud(calif));
 
   if (cargando && grupos.length === 0) return (
@@ -831,22 +858,32 @@ const IngresoNotas = () => {
             <input ref={inputArchivoRef} type="file" accept=".xlsx,.xls" onChange={handleArchivoSeleccionado} className="hidden" />
 
             {evaluacionesCerradasSolicitables.length > 0 && (
-              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-sm font-bold text-amber-900">Evaluaciones cerradas con plazo de solicitud abierto</p>
-                  <p className="text-xs text-amber-800 mt-0.5">Puedes pedir autorización para modificar notas dentro de los 7 días posteriores al cierre.</p>
+              <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs text-slate-600">
+                  <svg className="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <span>Evaluaciones cerradas: puedes solicitar autorización de modificación en cualquier momento.</span>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {evaluacionesCerradasSolicitables.map(evalItem => (
-                    <button
-                      key={evalItem.idEvaluacion}
-                      type="button"
-                      onClick={() => abrirModalSolicitud(evalItem)}
-                      className="px-4 py-2.5 rounded-xl bg-gray-900 text-white text-xs font-bold shadow-sm hover:bg-gray-800 transition-colors"
-                    >
-                      Solicitar modificación · {evalItem.tipoEvaluacion === 'LABORATORIO' ? 'LAB' : evalItem.tipoEvaluacion} {evalItem.numeroEvaluacion}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={evaluacionBar?.idEvaluacion ?? ''}
+                    onChange={(event) => setEvaluacionBarSeleccionada(event.target.value)}
+                    className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 outline-none transition-colors focus:border-slate-400"
+                  >
+                    {evaluacionesCerradasSolicitables.map(evalItem => (
+                      <option key={evalItem.idEvaluacion} value={evalItem.idEvaluacion}>
+                        {evalItem.tipoEvaluacion === 'LABORATORIO' ? 'LAB' : evalItem.tipoEvaluacion} {evalItem.numeroEvaluacion}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => evaluacionBar && abrirModalSolicitud(evaluacionBar)}
+                    className="bg-slate-900 text-white text-xs font-medium px-3.5 py-2 rounded-lg hover:bg-slate-800 transition-colors"
+                  >
+                    Solicitar modificación de notas
+                  </button>
                 </div>
               </div>
             )}
@@ -875,26 +912,26 @@ const IngresoNotas = () => {
                       {periodosUnicos.map(periodo => {
                         const evaluacionesPeriodo = getEvaluacionesPorPeriodo(periodo);
                         return evaluacionesPeriodo.map((evalItem, idx) => {
-                          const estado = getEstadoEvaluacion(evalItem);
+                          const badge = getBadgeEstadoEvaluacion(evalItem);
+                          const ponderacion = getPonderacionEvaluacion(evalItem);
                           return (
-                            <th key={idx} className="px-3 py-3 text-center border-r border-gray-200 last:border-r-0">
+                            <th key={idx} className="px-3 py-3 text-center align-top border-r border-gray-200 last:border-r-0">
                               <div className="font-bold text-gray-900 text-[11px] uppercase tracking-wider">
                                 {evalItem.tipoEvaluacion === 'LABORATORIO' ? 'LAB' : evalItem.tipoEvaluacion} {evalItem.numeroEvaluacion}
                               </div>
-                              <div className={`text-[10px] mt-1 uppercase font-medium ${
-                                estado.estado === 'finalizado' ? 'text-red-500' : 
-                                estado.estado === 'no_iniciado' ? 'text-gray-400' : 
-                                'text-green-600'
-                              }`}>
-                                {estado.mensaje}
-                              </div>
+                              {ponderacion && (
+                                <div className="mt-0.5 text-[10px] font-medium text-slate-400">{ponderacion}%</div>
+                              )}
+                              <span className={`mt-1 inline-flex items-center rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ${badge.clases}`}>
+                                {badge.etiqueta}
+                              </span>
                               {evalItem.vencida === true && evalItem.puedeSolicitarModificacion === true && (
                                 <button
                                   type="button"
                                   onClick={() => abrirModalSolicitud(evalItem)}
-                                  className="mt-2 px-2 py-1 rounded-full bg-gray-900 text-white text-[9px] font-bold hover:bg-gray-800 transition-colors"
+                                  className="mt-1 block mx-auto text-[10px] font-semibold text-slate-500 transition-colors hover:text-slate-900 hover:underline"
                                 >
-                                  Solicitar modificación
+                                  Solicitar
                                 </button>
                               )}
                             </th>
@@ -957,18 +994,18 @@ const IngresoNotas = () => {
                                     className={`w-16 text-center rounded-lg px-2 py-1.5 text-sm font-bold transition-all outline-none border ${colorClass} ${borderClass}`}
                                   />
                                   {(autorizada || pendiente) && (
-                                    <div className="mt-2 flex flex-col items-center gap-1">
+                                    <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1">
                                       {autorizada && (
                                         <span
                                           title={`Habilitada por solicitud hasta ${formatearFechaHora(calif.habilitadaPorSolicitudHasta)}`}
-                                          className="max-w-[7.5rem] truncate rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[9px] font-bold text-amber-800"
+                                          className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[9px] font-semibold text-amber-700"
                                         >
-                                          Habilitada por solicitud hasta {formatearFechaHora(calif.habilitadaPorSolicitudHasta)}
+                                          Habilitada
                                         </span>
                                       )}
                                       {pendiente && (
-                                        <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[9px] font-bold text-blue-700">
-                                          Solicitud pendiente de revisión
+                                        <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[9px] font-semibold text-amber-700">
+                                          En revisión
                                         </span>
                                       )}
                                     </div>
