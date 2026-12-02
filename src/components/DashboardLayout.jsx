@@ -301,7 +301,7 @@ function DashboardLayout() {
               transition={{ duration: 0.3, ease: "easeOut" }}
               className="w-full max-w-[1400px] mx-auto flex-1 min-w-0"
             >
-              <Outlet />
+              <Outlet context={{ codigoCiclo }} />
             </motion.div>
 
             <footer className="w-full max-w-[1400px] mx-auto mt-8 shrink-0 border-t border-slate-200 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">

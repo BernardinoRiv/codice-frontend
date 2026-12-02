@@ -6,11 +6,18 @@ import InicioFinanzas from './InicioFinanzas';
 import InicioAsistenteFinanciero from './InicioAsistenteFinanciero';
 import InicioDocente from './InicioDocente';
 import InicioEmpleado from './InicioEmpleado';
+import InicioRegistroAcademico from './InicioRegistroAcademico';
 import DashboardEstudiante from '../estudiantes/DashboardEstudiante';
 
 export default function Inicio() {
-  const { roles, nombreCompleto, nombreArea, nombreCargo, token, vistasEmpleado } = useSesion();
+  const sesion = useSesion();
+  const { roles, nombreCompleto, nombreArea, nombreCargo, token, vistasEmpleado } = sesion;
+  const esRegistrador = roles.includes('EMPLEADO') &&
+    normalizarBusqueda(nombreArea) === 'administracion academica' &&
+    normalizarBusqueda(nombreCargo) === 'registrador academico';
   const nombre = nombreCompleto.split(' ')[0] || 'Usuario';
+
+  if (esRegistrador) return <InicioRegistroAcademico sesion={sesion} nombre={nombre} />;
 
   const renderDashboardPorRol = () => {
     if (
