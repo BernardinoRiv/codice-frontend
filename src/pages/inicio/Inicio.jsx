@@ -9,11 +9,16 @@ import InicioEmpleado from './InicioEmpleado';
 import DashboardEstudiante from '../estudiantes/DashboardEstudiante';
 
 export default function Inicio() {
-  const { roles, nombreCompleto, nombreArea, nombreCargo, token } = useSesion();
+  const { roles, nombreCompleto, nombreArea, nombreCargo, token, vistasEmpleado } = useSesion();
   const nombre = nombreCompleto.split(' ')[0] || 'Usuario';
 
   const renderDashboardPorRol = () => {
-    if (roles.includes('ADMINISTRADOR')) return <InicioAdministrador />;
+    if (
+      roles.includes('ADMINISTRADOR') ||
+      (roles.includes('EMPLEADO') && vistasEmpleado?.includes('panel-administracion'))
+    ) {
+      return <InicioAdministrador />;
+    }
 
     if (
       roles.includes('EMPLEADO') &&

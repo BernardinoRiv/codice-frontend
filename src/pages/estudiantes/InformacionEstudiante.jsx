@@ -147,10 +147,21 @@ function Campo({ titulo, valor, icon: Icon }) {
   </div>;
 }
 function Indicador({ titulo, valor }) {
-  return <div className="rounded-xl border border-slate-200 bg-white p-4">
-    <p className="text-2xl font-bold text-slate-900">{valor ?? 0}</p>
-    <p className="mt-1 text-xs text-slate-500">{titulo}</p>
-  </div>;
+  const colores = {
+    Aprobadas: "border-emerald-200 bg-emerald-50 text-emerald-900",
+    Reprobadas: "border-rose-200 bg-rose-50 text-rose-900",
+    Cursando: "border-sky-200 bg-sky-50 text-sky-900",
+    Retiros: "border-amber-200 bg-amber-50 text-amber-900",
+  };
+
+  const color = colores[titulo] ?? "border-slate-200 bg-white text-slate-900";
+
+  return (
+    <div className={`rounded-xl border p-4 ${color}`}>
+      <p className="text-2xl font-bold tabular-nums">{valor ?? 0}</p>
+      <p className="mt-1 text-xs font-medium">{titulo}</p>
+    </div>
+  );
 }
 function Badge({ children, type = "neutral" }) { const cls = type === "success" ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : type === "danger" ? "bg-rose-50 text-rose-700 ring-rose-200" : "bg-slate-100 text-slate-700 ring-slate-200"; return <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset ${cls}`}>{children}</span>; }
 function filtrarTelefono(valor) {
@@ -493,7 +504,6 @@ export default function InformacionEstudiante() {
         <Campo titulo="Correo personal" valor={e.correoPersonal} icon={Mail} />
         <Campo titulo="Departamento" valor={e.nombreDepartamento ?? e.departamento?.nombreDepartamento} icon={MapPin} />
         <Campo titulo="Distrito" valor={e.nombreDistrito ?? e.distrito?.nombreDistrito ?? e.idDistrito} icon={MapPin} />
-        <Campo titulo="Fecha de ingreso" valor={fecha(e.fechaIngreso)} icon={CalendarDays} />
         <div className="sm:col-span-2 lg:col-span-3">
           <Campo titulo="Dirección" valor={e.direccion} icon={MapPin} />
         </div>
@@ -512,7 +522,29 @@ export default function InformacionEstudiante() {
       <div>
         <h2 className="text-lg font-bold text-slate-900">Trayectorias académicas</h2>
         <p className="mt-1 text-sm text-slate-500">Carreras, progreso y rendimiento académico.</p>
-      </div>{(e.carreras ?? []).length === 0 && <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Sin carreras asociadas.</div>}{(e.carreras ?? []).map((c, index) => {
+      </div>
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <h3 className="text-base font-bold text-slate-900">Ingreso y beneficios</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Campo titulo="Fecha de ingreso institucional" valor={fecha(e.fechaIngreso)} icon={CalendarDays} />
+          <Campo titulo="Beca o beneficio" valor={
+            !Array.isArray(e.beneficiosVigentes) ? "No disponible" :
+              e.beneficiosVigentes.length ? "Vigente" : "Sin beneficio vigente"
+          } />
+        </div>
+        {e.beneficiosVigentes?.map(b => (
+          <div key={b.nombre} className="rounded-xl border border-violet-200 bg-violet-50 p-4">
+            <h4 className="font-semibold text-violet-900">{b.nombre}</h4>
+            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-violet-800">
+              {b.porcentaje != null && <span>{b.porcentaje}% registrado</span>}
+              {b.monto != null && <span>Monto registrado {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(b.monto)}</span>}
+              {b.cumMinimo != null && <span>CUM mínimo {b.cumMinimo}</span>}
+              {b.fechaFin && <span>Vigente hasta {fecha(b.fechaFin)}</span>}
+            </div>
+          </div>
+        ))}
+      </section>
+      {(e.carreras ?? []).length === 0 && <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Sin carreras asociadas.</div>}{(e.carreras ?? []).map((c, index) => {
         const porcentaje = Math.max(0, Math.min(100, Number(c.porcentajeAvance ?? 0))); return <div key={c.idEstudianteCarrera ?? index} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -522,6 +554,8 @@ export default function InformacionEstudiante() {
             <Badge>{vacio(c.estadoTrayectoria)}</Badge>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Campo titulo="CUM acumulado" valor={c.cumAcumulado == null ? "Sin CUM disponible" : Number(c.cumAcumulado).toFixed(2)} />
+            <Campo titulo="Unidades valorativas del CUM" valor={c.unidadesValorativasCum} />
             <Campo titulo="Versión del pensum" valor={c.versionPensum} />
             <Campo titulo="Ciclos del pensum" valor={c.totalCiclosPensum} />
             <Campo titulo="Ciclos matriculados" valor={c.ciclosMatriculados} />

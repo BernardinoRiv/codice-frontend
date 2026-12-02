@@ -263,7 +263,7 @@ function esIpLocal(valor) {
 
 function Pildora({ children, tono = TONOS_ACCION.neutro, title, compacto = false, className = '' }) {
   const forma = compacto
-    ? 'inline-block max-w-full truncate rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-wide'
+    ? 'inline-block max-w-full whitespace-normal [overflow-wrap:anywhere] rounded-lg border px-2.5 py-0.5 text-[11px] font-bold tracking-wide'
     : 'inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-bold tracking-wide';
   return (
     <span title={title} className={`${forma} ${className} ${tono}`}>
@@ -527,7 +527,7 @@ export default function AuditoriaSistema() {
           </div>
         ) : eventos.length ? (
           <>
-            <div className="w-full">
+            <div className="w-full overflow-x-auto">
               <table className="w-full table-fixed text-left text-sm">
                 <colgroup>
                   <col className="w-[15%]" />
@@ -564,8 +564,8 @@ export default function AuditoriaSistema() {
                             <Pildora>Sistema / Automático</Pildora>
                           ) : (
                             <>
-                              <p className="max-w-[190px] truncate font-semibold text-gray-900" title={nombre}>{nombre}</p>
-                              <p className="mt-0.5 max-w-[190px] truncate text-xs text-gray-500" title={correo}>{correo}</p>
+                              <p className="[overflow-wrap:anywhere] font-semibold text-gray-900" title={nombre}>{nombre}</p>
+                              <p className="mt-0.5 [overflow-wrap:anywhere] text-xs text-gray-500" title={correo}>{correo}</p>
                             </>
                           )}
                         </td>
@@ -574,15 +574,15 @@ export default function AuditoriaSistema() {
                             tono={tonoAccion(accion)}
                             title={evento.accion ?? accion}
                             compacto
-                            className="max-w-[230px]"
+                            className="leading-relaxed"
                           >
                             {accion}
                           </Pildora>
                         </td>
                         <td className="px-4 py-3">
-                          <p className="truncate font-bold text-gray-900" title={modulo}>{modulo}</p>
+                          <p className="[overflow-wrap:anywhere] font-bold text-gray-900" title={modulo}>{modulo}</p>
                           {idRegistro !== null && idRegistro !== undefined && idRegistro !== '' && (
-                            <p className="mt-0.5 text-xs text-gray-500">#{idRegistro}</p>
+                            <p className="mt-0.5 [overflow-wrap:anywhere] text-xs text-gray-500">#{idRegistro}</p>
                           )}
                         </td>
                         <td className="px-4 py-3 text-right">
@@ -591,7 +591,7 @@ export default function AuditoriaSistema() {
                             onClick={() => setDetalle(evento)}
                             title="Ver detalle completo"
                             aria-label="Ver detalle completo"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-gray-900 text-white transition-colors hover:bg-gray-800"
+                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2"
                           >
                             <Eye className="h-4 w-4" />
                           </button>

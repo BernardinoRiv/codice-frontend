@@ -4,7 +4,7 @@ import {
   AlertTriangle,
   Award,
   Download,
-  FileText,
+  Eye,
   GraduationCap,
   Search,
   Users,
@@ -781,7 +781,7 @@ export default function GestionBecados() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1120px] text-left text-sm">
+          <table className="w-full min-w-[960px] text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] uppercase tracking-wider text-slate-500">
                 <th className="px-5 py-3 font-bold">Estudiante</th>
@@ -810,15 +810,14 @@ export default function GestionBecados() {
                 </tr>
               )}
               {!cargando && becadosFiltrados.map((becado, indice) => {
-                const cum = cumActualDe(becado);
-                const cumMinimo = cumMinimoDe(becado);
+                const cum = numero(cumActualDe(becado));
+                const cumMinimo = numero(cumMinimoDe(becado));
                 const cuotasPendientes = cuotasPendientesDe(becado);
                 return (
-                  <tr key={idBecadoDe(becado) ?? `${carnetDe(becado)}-${indice}`} className="align-top transition-colors hover:bg-slate-50/60">
+                  <tr key={idBecadoDe(becado) ?? `${carnetDe(becado)}-${indice}`} className="align-middle transition-colors hover:bg-slate-50/60">
                     <td className="px-5 py-4">
                       <p className="font-bold text-slate-900">{nombreEstudianteDe(becado)}</p>
                       <p className="mt-0.5 font-mono text-[11px] text-slate-500">{carnetDe(becado)}</p>
-                      <p className="mt-0.5 text-[11px] text-slate-400">{correoDe(becado)}</p>
                     </td>
                     <td className="px-3 py-4">
                       <p className="font-semibold text-slate-700">{carreraDe(becado)}</p>
@@ -829,12 +828,14 @@ export default function GestionBecados() {
                       <p className="mt-0.5 text-[11px] text-slate-500">{coberturaDe(becado)}</p>
                     </td>
                     <td className="px-3 py-4">
-                      <div className="flex flex-col gap-1.5">
-                        <span className="font-semibold text-slate-900">
-                          {texto(cum, 'N/A')}
-                          <span className="ml-1 text-[11px] font-medium text-slate-500">/ {texto(cumMinimo, 'sin mínimo')}</span>
-                        </span>
-                        <BadgeCumplimiento valor={cumplimientoDe(becado)} />
+                      <div className="space-y-1">
+                        <p className="whitespace-nowrap font-semibold tabular-nums text-slate-900">
+                          {cum === null ? 'Pendiente' : cum.toFixed(2)}
+                        </p>
+                        {cumMinimo !== null && (
+                          <p className="whitespace-nowrap text-xs text-slate-500">Mín. {cumMinimo.toFixed(2)}</p>
+                        )}
+                        {cum !== null && cumMinimo !== null && <BadgeCumplimiento valor={cumplimientoDe(becado)} />}
                       </div>
                     </td>
                     <td className="px-3 py-4">
@@ -843,36 +844,27 @@ export default function GestionBecados() {
                     <td className="px-3 py-4">
                       <p className="font-bold text-slate-900">{dinero(subsidioDe(becado))}</p>
                       <p className="mt-0.5 text-[11px] text-slate-500">
-                        {cuotasPendientes === null ? 'Sin cuotas pendientes' : `${cuotasPendientes} cuotas pendientes`}
+                        {Number(cuotasPendientes) > 0 ? `${cuotasPendientes} pendientes` : null}
                       </p>
                     </td>
                     <td className="px-5 py-4">
-                      <div className="flex flex-wrap items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setModalExpediente(becado)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition-colors hover:bg-slate-50"
-                        >
-                          <FileText className="h-3.5 w-3.5" />
-                          Expediente
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => abrirModalEstado(becado)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition-colors hover:bg-slate-50"
-                        >
-                          <Award className="h-3.5 w-3.5" />
-                          Estado
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => manejarConstancia(becado, true)}
-                          title="Descargar constancia PDF"
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition-colors hover:bg-slate-50"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          PDF
-                        </button>
+                      <div className="flex items-center justify-end gap-1.5">
+                        {[
+                          { etiqueta: 'Ver expediente', Icono: Eye, accion: () => setModalExpediente(becado) },
+                          { etiqueta: 'Cambiar estado', Icono: Award, accion: () => abrirModalEstado(becado) },
+                          { etiqueta: 'Descargar constancia PDF', Icono: Download, accion: () => manejarConstancia(becado, true) },
+                        ].map(({ etiqueta, Icono, accion }) => (
+                          <button
+                            key={etiqueta}
+                            type="button"
+                            onClick={accion}
+                            title={etiqueta}
+                            aria-label={`${etiqueta} de ${nombreEstudianteDe(becado)}`}
+                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2"
+                          >
+                            <Icono size={16} aria-hidden="true" />
+                          </button>
+                        ))}
                       </div>
                     </td>
                   </tr>
@@ -898,7 +890,7 @@ export default function GestionBecados() {
               <CampoInfo etiqueta="Carrera" valor={carreraDe(modalExpediente)} />
               <CampoInfo etiqueta="Sede" valor={sedeDe(modalExpediente)} />
               <CampoInfo etiqueta="Subsidio del ciclo" valor={dinero(subsidioDe(modalExpediente))} />
-              <CampoInfo etiqueta="CUM actual" valor={texto(cumActualDe(modalExpediente), 'N/A')} />
+              <CampoInfo etiqueta="CUM actual" valor={numero(cumActualDe(modalExpediente))?.toFixed(2) ?? 'Pendiente'} />
               <CampoInfo etiqueta="CUM mínimo" valor={texto(cumMinimoDe(modalExpediente), 'Sin mínimo')} />
               <CampoInfo etiqueta="Aprobado por" valor={aprobadoPorDe(modalExpediente)} />
               <CampoInfo etiqueta="Cuotas pendientes" valor={texto(cuotasPendientesDe(modalExpediente), 'Sin cuotas pendientes')} />

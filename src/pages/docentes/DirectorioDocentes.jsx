@@ -882,7 +882,7 @@ function Lista({ datos: d }) {
                         </button>
                       )}
                       <Link title="Ver expediente" aria-label={`Ver expediente de ${nombre}`} to={`/dashboard/directorio-docentes/${e.idDocente}`}
-                        className="cursor-pointer inline-flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-white hover:bg-slate-800"><Eye size={17} /></Link>
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2"><Eye size={16} aria-hidden="true" /></Link>
                     </div></td>
                   </tr>
                 );

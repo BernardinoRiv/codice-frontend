@@ -627,9 +627,9 @@ export default function DirectorioEmpleados() {
                           )}
                           title="Ver perfil del empleado"
                           aria-label={`Ver perfil de ${e.nombres} ${e.apellidos}`}
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-white transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2"
                         >
-                          <Eye size={17} aria-hidden="true" />
+                          <Eye size={16} aria-hidden="true" />
                         </button>
                       </div>
                     </td>

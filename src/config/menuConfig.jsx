@@ -465,6 +465,7 @@ export const menuMaestro = [
   {
     name: 'Evaluaciones y solicitudes',
     path: '/dashboard/calendario-evaluaciones',
+    grupo: 'Administración',
     rolesPermitidos: ['ADMINISTRADOR', 'REGISTRO_ACADEMICO'],
     icon: (
       <svg

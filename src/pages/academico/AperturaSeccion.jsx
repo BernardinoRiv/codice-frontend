@@ -125,14 +125,16 @@ function SelectBuscador({ label, loading = false, value, onChange, options = [],
 const AperturaSeccion = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { roles } = useSesion();
+  const { roles, vistasEmpleado } = useSesion();
+  const ofertaDelegada = roles.includes('EMPLEADO') &&
+    vistasEmpleado?.includes('oferta-academica');
   const puedeCrearPlanificacion = roles.includes('ADMINISTRADOR') || roles.includes('EMPLEADO');
   const { idCiclo, aperturaExtraordinaria } = location.state ?? {};
   const esAperturaExtraordinaria = aperturaExtraordinaria === true;
   const [isLoading, setIsLoading] = useState(false);
   const [modalConfirmar, setModalConfirmar] = useState(false);
   const [seccionesAperturadas, setSeccionesAperturadas] = useState([]);
-  const [usuarioContext, setUsuarioContext] = useState({ username: '', rol: '', idCargo: null, nombreCargo: '', idSede: null, nombreSede: '', esAdministrador: false });
+  const [usuarioContext, setUsuarioContext] = useState({ username: '', rol: '', idCargo: null, nombreCargo: '', idSede: null, nombreSede: '', puedeElegirSede: false });
   const [cicloOperativo, setCicloOperativo] = useState(null);
   const [isLoadingCatalogos, setIsLoadingCatalogos] = useState(true);
   const [errorInicial, setErrorInicial] = useState(false);
@@ -166,7 +168,7 @@ const AperturaSeccion = () => {
               nombreCargo: payload.nombreCargo || '',
               idSede: payload.idSede || null,
               nombreSede: payload.nombreSede || '',
-              esAdministrador: rol.includes('ADMINISTRADOR') || rol.includes('ADMIN')
+              puedeElegirSede: rol.includes('ADMINISTRADOR') || rol.includes('ADMIN') || ofertaDelegada
             };
             setUsuarioContext(contextoUser);
           } catch (e) {}
@@ -210,7 +212,7 @@ const AperturaSeccion = () => {
 
         setCatalogos({ sedes: dataCat.sedes || [], modalidades: dataCat.modalidades || [], plantillas: dataPlantillas });
 
-        if (!contextoUser.esAdministrador && contextoUser.idSede) {
+        if (!contextoUser.puedeElegirSede && contextoUser.idSede) {
           setFormData(prev => ({ ...prev, idSede: contextoUser.idSede.toString() }));
         }
       } catch (error) {
@@ -220,7 +222,7 @@ const AperturaSeccion = () => {
       }
     };
     fetchInicial();
-  }, [idCiclo, esAperturaExtraordinaria, intentoCarga]);
+  }, [idCiclo, esAperturaExtraordinaria, intentoCarga, ofertaDelegada]);
 
   useEffect(() => {
     if (!formData.idSede) {
@@ -303,7 +305,7 @@ const AperturaSeccion = () => {
   };
 
   const handleReset = () => {
-    const mantenerSedeFija = !usuarioContext.esAdministrador && usuarioContext.idSede;
+    const mantenerSedeFija = !usuarioContext.puedeElegirSede && usuarioContext.idSede;
     setFormData({
       idSede: mantenerSedeFija ? usuarioContext.idSede.toString() : '',
       idCarrera: '', idMateria: '', idDocente: '', idModalidad: '',
@@ -449,7 +451,7 @@ const AperturaSeccion = () => {
   const labelClassName = "block text-[11px] font-bold text-slate-700 uppercase tracking-widest mb-1.5 ml-1";
   const sectionTitleClassName = "text-[12px] font-extrabold text-slate-900 uppercase tracking-widest mb-5 pb-2 border-b border-slate-200 flex items-center gap-2";
 
-  const estaSedeBloqueada = !usuarioContext.esAdministrador && usuarioContext.idSede !== null;
+  const estaSedeBloqueada = !usuarioContext.puedeElegirSede && usuarioContext.idSede !== null;
   const opcionesSedes = catalogos.sedes.map(s => ({ id: s.id, nombre: s.nombre }));
   const opcionesCarreras = carreras.map(c => ({ id: c.idCarrera, nombre: c.nombreCarrera }));
   const opcionesMaterias = materias.map(m => ({ id: m.idMateria, nombre: m.labelVisual || (m.codigoMateria + ' - ' + m.nombreMateria) }));

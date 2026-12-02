@@ -15,8 +15,9 @@ const coloresEstadoCiclo = {
 const CiclosPlanificacion = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { roles } = useSesion();
-  const esAdministrador = roles.includes('ADMINISTRADOR');
+  const { roles, vistasEmpleado } = useSesion();
+  const puedeProgramarActivacion = roles.includes('ADMINISTRADOR') ||
+    (roles.includes('EMPLEADO') && vistasEmpleado?.includes('ciclos-planificacion'));
 
   const [ciclos, setCiclos] = useState([]);
   const [avisoActivacion, setAvisoActivacion] = useState(null);
@@ -646,7 +647,7 @@ const CiclosPlanificacion = () => {
                 }).format(new Date(avisoActivacion.fechaActivacion))}
               </p>
             </div>
-            {esAdministrador && (
+            {puedeProgramarActivacion && (
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -799,7 +800,7 @@ const CiclosPlanificacion = () => {
                         </td>
                         <td className="px-6 py-4 text-right">
                           <div className="inline-flex items-center justify-end gap-2">
-                            {esAdministrador && (esPlanificado || estado === 'ACTIVO') && (
+                            {puedeProgramarActivacion && (esPlanificado || estado === 'ACTIVO') && (
                               <button
                                 type="button"
                                 onClick={() => navigate('/dashboard/oferta-academica', {
@@ -1169,7 +1170,7 @@ const CiclosPlanificacion = () => {
                 >
                   Cancelar
                 </button>
-                {esAdministrador && (
+                {puedeProgramarActivacion && (
                   <button
                     type="button"
                     onClick={() => setEditarProgramacion((visible) => !visible)}

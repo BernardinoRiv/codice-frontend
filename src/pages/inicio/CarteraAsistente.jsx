@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { Eye } from 'lucide-react';
 import apiInterceptor from '../../services/apiInterceptor';
 import { normalizarBusqueda } from '../../utils/validacionesRegistro';
 
@@ -24,13 +25,16 @@ const tonos = {
 function Indicadores({ items }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {items.map(([nombre, valor, tono = 'neutral']) => (
+      {items.map(([nombre, valor, tono = 'neutral', accion]) => (
         <div
           key={nombre}
           className={`min-w-0 rounded-2xl border p-5 shadow-sm ${tonos[tono]}`}
         >
           <p className="text-sm font-medium">{nombre}</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums">{valor}</p>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <p className="text-2xl font-semibold tabular-nums">{valor}</p>
+            {accion}
+          </div>
         </div>
       ))}
     </div>
@@ -58,7 +62,7 @@ function Tabla({ filas, columnas }) {
         </thead>
         <tbody className="divide-y divide-slate-100">
           {filas.map(fila => (
-            <tr key={fila.nombre}>
+            <tr key={fila.id ?? fila.nombre}>
               {columnas.map(([nombre, valor], i) =>
                 i === 0 ? (
                   <th key={nombre} scope="row" className={`${celda} font-medium`}>
@@ -84,6 +88,9 @@ export default function CarteraAsistente({ token, ruta, beneficios }) {
   const [busquedas, setBusquedas] = useState({ beneficios: '', cartera: '' });
   const [agrupar, setAgrupar] = useState('carreras');
   const [actualizacion, setActualizacion] = useState(0);
+  const [verMora, setVerMora] = useState(false);
+  const [buscarMora, setBuscarMora] = useState('');
+  const detalleMoraId = useId();
 
   const vista = beneficios ? 'beneficios' : 'cartera';
   const buscar = busquedas[vista];
@@ -120,6 +127,13 @@ export default function CarteraAsistente({ token, ruta, beneficios }) {
     normalizarBusqueda(fila.nombre).includes(normalizarBusqueda(buscar))
   );
 
+  const detalleMora = datos?.detalleMora;
+  const filtroMora = normalizarBusqueda(buscarMora);
+  const filasMora = verMora ? (detalleMora ?? []).filter(fila =>
+    normalizarBusqueda(fila.nombre).includes(filtroMora)
+    || normalizarBusqueda(fila.carnet).includes(filtroMora)
+  ) : [];
+
   return (
     <div className="space-y-4">
       <div className={`${panel} flex flex-wrap items-end gap-3`}>
@@ -131,6 +145,7 @@ export default function CarteraAsistente({ token, ruta, beneficios }) {
             onChange={event => {
               setCiclo(event.target.value);
               setBuscar('');
+              setBuscarMora('');
             }}
           >
             {!opciones.length && <option value="">Seleccionar ciclo</option>}
@@ -202,11 +217,62 @@ export default function CarteraAsistente({ token, ruta, beneficios }) {
             ['Cobrado aplicado al ciclo', dinero(datos.cobrado), 'cobrado'],
             ['Saldo pendiente', dinero(datos.pendiente), 'pendiente'],
             ['Saldo vencido', dinero(datos.vencido), 'vencido'],
-            ['Estudiantes en mora', datos.estudiantesEnMora, 'vencido'],
+            ['Estudiantes en mora', datos.estudiantesEnMora, 'vencido', (
+              <button
+                type="button"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-red-200 bg-white hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2"
+                aria-expanded={verMora}
+                aria-controls={detalleMoraId}
+                aria-label={verMora ? 'Ocultar estudiantes en mora' : 'Ver estudiantes en mora'}
+                title={verMora ? 'Ocultar estudiantes en mora' : 'Ver estudiantes en mora'}
+                onClick={() => setVerMora(abierto => !abierto)}
+              >
+                <Eye size={18} aria-hidden="true" />
+              </button>
+            )],
             ['Matrículas pendientes de pago', datos.matriculasPendientes],
             ['Por vencer hoy y próximos 7 días', dinero(datos.vencimiento7), 'proximo'],
             ['Recargos generados', dinero(datos.recargos)],
           ]} />
+
+          <section id={detalleMoraId} hidden={!verMora} className={panel}>
+            <h3 className="font-semibold">Estudiantes en mora</h3>
+
+            {!Array.isArray(detalleMora) ? (
+              <p className="mt-2 text-sm text-slate-600">
+                El listado estará disponible cuando se actualice la API.
+              </p>
+            ) : detalleMora.length === 0 ? (
+              <p className="mt-2 text-sm text-slate-600">
+                No hay estudiantes en mora para este ciclo.
+              </p>
+            ) : (
+              <>
+                <label className="mt-3 block space-y-1 text-sm font-medium">
+                  <span className="block">Buscar por nombre o carné</span>
+                  <input
+                    type="search"
+                    className={campo}
+                    value={buscarMora}
+                    onChange={event => setBuscarMora(event.target.value)}
+                  />
+                </label>
+
+                <p className="mt-2 text-sm text-slate-600" role="status">
+                  {filasMora.length} de {detalleMora.length} estudiantes
+                </p>
+
+                <Tabla filas={filasMora} columnas={[
+                  ['Carné', f => f.carnet],
+                  ['Estudiante', f => f.nombre],
+                  ['Cargos vencidos', f => f.cargos],
+                  ['Vencimiento más antiguo', f => f.vencimiento],
+                  ['Días de atraso', f => f.diasAtraso],
+                  ['Saldo vencido', f => dinero(f.saldo)],
+                ]} />
+              </>
+            )}
+          </section>
 
           <div className={panel}>
             <h3 className="font-semibold">Antigüedad del saldo vencido</h3>
