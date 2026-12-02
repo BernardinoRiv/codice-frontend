@@ -183,6 +183,14 @@ function SelectorPrerrequisitos({ materiaId, seleccionados, cambiar, guardando }
   );
 }
 
+function sugerirCodigoMateria(nombre) {
+  return nombre.normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/([A-Za-z0-9])[A-Za-z0-9]*|[^A-Za-z0-9]+/g, "$1")
+    .toUpperCase()
+    .slice(0, 20) || "MAT";
+}
+
 function FormularioMateria({ modo, materia, cancelar, guardar }) {
   const [seleccionados, setSeleccionados] = useState(materia?.prerrequisitos ?? []);
   const [guardando, setGuardando] = useState(false);
@@ -230,25 +238,32 @@ function FormularioMateria({ modo, materia, cancelar, guardar }) {
     }
 
     const campos = new FormData(event.currentTarget);
-    const codigoMateria = campos.get("codigoMateria").trim();
+    const codigoMateria = campos.get("codigoMateria")?.trim();
     const nombreMateria = campos.get("nombreMateria").trim();
-    if (!codigoMateria || !nombreMateria) {
-      setError("Escribe el código y el nombre de la materia.");
+    if (!nombreMateria || (!creando && !codigoMateria)) {
+      setError(creando ? "Escribe el nombre de la materia." : "Escribe el código y el nombre de la materia.");
       return;
     }
 
-    const datos = { codigoMateria, nombreMateria, unidadesValorativas: Number(campos.get("unidadesValorativas")) };
-    if (creando) return guardarSolicitud(API, "POST", { ...datos, idsPrerrequisitos });
-    if (codigoMateria === materia.codigoMateria) return guardarSolicitud(ruta, "PUT", datos);
+    const datos = { nombreMateria, unidadesValorativas: Number(campos.get("unidadesValorativas")) };
+    if (creando) {
+      setError("");
+      setCambioCodigo({ ...datos, idsPrerrequisitos });
+      dialogoCodigo.current.showModal();
+      return;
+    }
+    const datosEdicion = { ...datos, codigoMateria };
+    if (codigoMateria === materia.codigoMateria) return guardarSolicitud(ruta, "PUT", datosEdicion);
 
     setError("");
-    setCambioCodigo(datos);
+    setCambioCodigo(datosEdicion);
     dialogoCodigo.current.showModal();
   }
 
-  function confirmarCambioCodigo() {
+  function confirmarMateria() {
     if (!dialogoCodigo.current.open || !cambioCodigo || guardando) return;
     dialogoCodigo.current.close();
+    if (creando) return guardarSolicitud(API, "POST", cambioCodigo);
     guardarSolicitud(`${API}/${materia.idMateria}`, "PUT", cambioCodigo);
   }
 
@@ -261,13 +276,13 @@ function FormularioMateria({ modo, materia, cancelar, guardar }) {
         </div>
         {(creando || modo === "editar") && (
           <fieldset disabled={guardando} className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1 text-sm font-semibold">Código
+            {!creando && <label className="space-y-1 text-sm font-semibold">Código
               <input required name="codigoMateria" maxLength={20} className={campo} defaultValue={materia?.codigoMateria}
-                aria-describedby={creando ? undefined : "materia-codigo-ayuda"} />
-              {!creando && <span id="materia-codigo-ayuda" className="block text-xs font-normal text-slate-500">
+                aria-describedby="materia-codigo-ayuda" />
+              <span id="materia-codigo-ayuda" className="block text-xs font-normal text-slate-500">
                 Cambiar el código requiere una confirmación al guardar.
-              </span>}
-            </label>
+              </span>
+            </label>}
             <label className="space-y-1 text-sm font-semibold">Unidades valorativas
               <input required name="unidadesValorativas" type="number" min="0.01" max="99.99" step="0.01"
                 className={campo} defaultValue={materia?.unidadesValorativas} />
@@ -311,7 +326,7 @@ function FormularioMateria({ modo, materia, cancelar, guardar }) {
         <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
           <button type="button" className={boton} onClick={cancelar} disabled={guardando}>Cancelar</button>
           <button type="submit" className={principal} disabled={guardando || desactivacionBloqueada}>
-            {guardando ? "Guardando…" : cambiandoEstado ? titulo : "Guardar materia"}
+            {guardando ? "Guardando…" : cambiandoEstado ? titulo : creando ? "Revisar y guardar" : "Guardar materia"}
           </button>
         </div>
       </form>
@@ -321,19 +336,29 @@ function FormularioMateria({ modo, materia, cancelar, guardar }) {
         <div className="flex items-start gap-3">
           <span className="rounded-xl bg-amber-50 p-2.5 text-amber-700"><ShieldAlert size={21} aria-hidden="true" /></span>
           <div>
-            <h2 id="materia-codigo-titulo" className="text-lg font-extrabold">Confirmar cambio de código</h2>
+            <h2 id="materia-codigo-titulo" className="text-lg font-extrabold">
+              {creando ? "Confirmar nueva materia" : "Confirmar cambio de código"}
+            </h2>
             <p id="materia-codigo-aviso" className="mt-1 text-sm text-slate-600">
-              El código identifica la materia. Cambiarlo actualizará el catálogo y puede cambiar cómo aparece en los pénsum y documentos que lo consultan. Verifica el código nuevo antes de continuar.
+              {creando
+                ? "El código sugerido puede cambiar al guardar si ya está en uso."
+                : "El código identifica la materia. Cambiarlo actualizará el catálogo y puede cambiar cómo aparece en los pénsum y documentos que lo consultan. Verifica el código nuevo antes de continuar."}
             </p>
           </div>
         </div>
         <dl className="mt-5 grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
-          <div><dt className="text-slate-500">Código actual</dt><dd className="mt-1 break-words font-bold">{materia?.codigoMateria}</dd></div>
-          <div><dt className="text-slate-500">Código nuevo</dt><dd className="mt-1 break-words font-bold">{cambioCodigo?.codigoMateria}</dd></div>
+          <div><dt className="text-slate-500">{creando ? "Materia" : "Código actual"}</dt>
+            <dd className="mt-1 break-words font-bold">{creando ? cambioCodigo?.nombreMateria : materia?.codigoMateria}</dd></div>
+          <div><dt className="text-slate-500">{creando ? "Código sugerido" : "Código nuevo"}</dt>
+            <dd className="mt-1 break-words font-bold">{creando && cambioCodigo
+              ? sugerirCodigoMateria(cambioCodigo.nombreMateria)
+              : cambioCodigo?.codigoMateria}</dd></div>
         </dl>
         <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button type="button" className={boton} onClick={() => dialogoCodigo.current.close()}>Volver a editar</button>
-          <button type="button" className={principal} onClick={confirmarCambioCodigo}>Confirmar cambio</button>
+          <button type="button" className={principal} onClick={confirmarMateria}>
+            {creando ? "Confirmar y guardar" : "Confirmar cambio"}
+          </button>
         </div>
       </dialog>
     </>
@@ -416,7 +441,14 @@ export default function GestionMaterias() {
   }
 
   function guardar(materia) {
-    toast.success(modo === "crear" ? "Materia creada correctamente" : "Cambios guardados");
+    if (modo === "crear") {
+      const codigoOriginal = sugerirCodigoMateria(materia.nombreMateria);
+      toast.success(`El código final de la materia es: ${materia.codigoMateria}`, {
+        description: codigoOriginal === materia.codigoMateria ? undefined : `Código original: ${codigoOriginal}`,
+      });
+    } else {
+      toast.success("Cambios guardados");
+    }
     setModo(null);
     setIdSeleccionado(materia.idMateria);
     setPagina(0);
