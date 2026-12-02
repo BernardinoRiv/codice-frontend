@@ -441,7 +441,7 @@ export default function InicioAdministrador() {
           </p>
 
           <p className="text-xs font-semibold text-slate-500 mt-3">
-            Ocupación: {Number(datosSecciones?.ocupacionGlobal ?? datosKpi?.capacidadPromedio ?? 0).toFixed(1)}%
+            Ocupación: {Number(datosKpi?.capacidadPromedio ?? 0).toFixed(1)}%
           </p>
         </div>
 

@@ -177,6 +177,10 @@ export default function DashboardCobros({
 
   const becas =
     datos?.becas;
+  const becasSinImpacto = becas != null &&
+    Number(becas.becariosActivos) === 0 &&
+    Number(becas.montoBecado) === 0 &&
+    Number(becas.cobertura) === 0;
 
   // RETORNOS CONDICIONALES DESPUÉS DE LOS HOOKS
   if (cargando) {
@@ -204,27 +208,13 @@ export default function DashboardCobros({
     );
   }
 
+  const cumplimiento = datos.porcentajeCumplimiento;
+  const avance = Math.min(100, Math.max(0, Number(cumplimiento ?? 0)));
+
   const kpis = [
-    [
-      'Recaudación esperada',
-      dinero(datos.recaudacionEsperada),
-      'Obligaciones del ciclo'
-    ],
-    [
-      'Recaudación real',
-      dinero(datos.recaudacionReal),
-      'Pagos confirmados'
-    ],
-    [
-      'Saldo pendiente',
-      dinero(datos.saldoPendiente),
-      'Por recuperar'
-    ],
-    [
-      'Cumplimiento',
-      porcentaje(datos.porcentajeCumplimiento),
-      'De la meta financiera'
-    ]
+    ['Recaudación esperada', datos.recaudacionEsperada, 'text-slate-900'],
+    ['Recaudación real', datos.recaudacionReal, 'text-emerald-700'],
+    ['Saldo pendiente', datos.saldoPendiente, 'text-amber-700']
   ];
 
   return (
@@ -234,21 +224,39 @@ export default function DashboardCobros({
       <section className={panel}>
         <Titulo titulo="Resumen financiero general" />
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-10">
-          {kpis.map(([titulo, valor, detalle]) => (
-            <Dato
-              key={titulo}
-              titulo={titulo}
-              valor={valor}
-              detalle={detalle}
+        <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 sm:p-5">
+          <div className="flex items-baseline justify-between gap-3">
+            <h4 className="text-sm font-semibold text-slate-800">
+              Cumplimiento de recaudación
+            </h4>
+            <span className="shrink-0 text-2xl font-bold tabular-nums text-blue-700">
+              {porcentaje(cumplimiento)}
+            </span>
+          </div>
+
+          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-blue-100" aria-hidden="true">
+            <div
+              className="h-full rounded-full bg-blue-600"
+              style={{ width: `${avance}%` }}
             />
-          ))}
+          </div>
+
+          <p className="mt-3 text-sm text-slate-600">
+            {dinero(datos.recaudacionReal)} recaudados de{' '}
+            {dinero(datos.recaudacionEsperada)} esperados
+          </p>
         </div>
 
-        <p className="mt-8 text-xs text-slate-400">
-          La recaudación esperada corresponde a las
-          obligaciones netas generadas del ciclo.
-        </p>
+        <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {kpis.map(([titulo, valor, color]) => (
+            <div key={titulo} className="rounded-xl border border-slate-200 p-4">
+              <dt className="text-sm font-medium text-slate-600">{titulo}</dt>
+              <dd className={`mt-1 text-xl font-bold tabular-nums ${color}`}>
+                {dinero(valor)}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
       {/* 2. PROYECCIÓN VS RECAUDACIÓN */}
@@ -474,17 +482,18 @@ export default function DashboardCobros({
                 {(facultadActiva?.carreras ?? []).map(c => (
                   <div
                     key={c.idCarrera}
-                    className="rounded-xl border border-slate-200 p-4"
+                    className="rounded-xl border border-slate-200 px-4 py-3"
                   >
-                    <p className="font-semibold text-slate-700">
-                      {c.nombre}
-                    </p>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <p className="min-w-0 text-sm font-semibold text-slate-700">
+                        {c.nombre}
+                      </p>
+                      <p className="shrink-0 whitespace-nowrap text-sm font-bold text-slate-900">
+                        {dinero(c.saldoVencido)}
+                      </p>
+                    </div>
 
-                    <p className="text-2xl font-bold mt-2">
-                      {dinero(c.saldoVencido)}
-                    </p>
-
-                    <p className="text-sm text-slate-500 mt-2">
+                    <p className="mt-1 text-xs text-slate-500">
                       {numero(c.estudiantesEnMora)}
                       {' '}estudiantes en mora
                     </p>
@@ -707,30 +716,28 @@ export default function DashboardCobros({
       <section className={panel}>
         <Titulo titulo="Impacto financiero de becas" />
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-8">
-          <Dato
-            titulo="Becarios activos"
-            valor={numero(becas?.becariosActivos)}
-            detalle="Estudiantes"
-          />
-
-          <Dato
-            titulo="Monto becado"
-            valor={dinero(becas?.montoBecado)}
-            detalle="Beneficios del ciclo"
-          />
-
-          <Dato
-            titulo="Cobertura"
-            valor={porcentaje(becas?.cobertura)}
-            detalle="De la proyección bruta"
-          />
-        </div>
-
-        {!becas && (
-          <p className="mt-6 text-sm text-slate-500">
-            Pendiente de consultar beneficios y descuentos aplicados.
-          </p>
+        {!becas ? (
+          <SinDatos texto="No se recibió información financiera de becas." />
+        ) : becasSinImpacto ? (
+          <SinDatos texto="No hay descuentos por becas aplicados a los cargos del ciclo y la sede seleccionados." />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-8">
+            <Dato
+              titulo="Estudiantes con descuento aplicado"
+              valor={numero(becas.becariosActivos)}
+              detalle="En el ciclo y sede seleccionados"
+            />
+            <Dato
+              titulo="Monto becado"
+              valor={dinero(becas.montoBecado)}
+              detalle="Descuentos aplicados"
+            />
+            <Dato
+              titulo="Cobertura"
+              valor={porcentaje(becas.cobertura)}
+              detalle="De la proyección bruta"
+            />
+          </div>
         )}
 
         <p className="mt-6 text-xs text-slate-400">

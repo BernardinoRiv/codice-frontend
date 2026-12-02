@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import useSesion from '../../hooks/useSesion';
 
 function SelectBuscador({ label, loading = false, value, onChange, options = [], placeholder = '-- Seleccione --', searchPlaceholder = 'Buscar...', disabled = false }) {
   const [open, setOpen] = useState(false);
@@ -123,12 +124,21 @@ function SelectBuscador({ label, loading = false, value, onChange, options = [],
 
 const AperturaSeccion = () => {
   const location = useLocation();
+  const navigate = useNavigate();
+  const { roles, vistasEmpleado } = useSesion();
+  const ofertaDelegada = roles.includes('EMPLEADO') &&
+    vistasEmpleado?.includes('oferta-academica');
+  const puedeCrearPlanificacion = roles.includes('ADMINISTRADOR') || roles.includes('EMPLEADO');
+  const { idCiclo, aperturaExtraordinaria } = location.state ?? {};
+  const esAperturaExtraordinaria = aperturaExtraordinaria === true;
   const [isLoading, setIsLoading] = useState(false);
   const [modalConfirmar, setModalConfirmar] = useState(false);
   const [seccionesAperturadas, setSeccionesAperturadas] = useState([]);
-  const [usuarioContext, setUsuarioContext] = useState({ username: '', rol: '', idCargo: null, nombreCargo: '', idSede: null, nombreSede: '', esAdministrador: false });
+  const [usuarioContext, setUsuarioContext] = useState({ username: '', rol: '', idCargo: null, nombreCargo: '', idSede: null, nombreSede: '', puedeElegirSede: false });
   const [cicloOperativo, setCicloOperativo] = useState(null);
   const [isLoadingCatalogos, setIsLoadingCatalogos] = useState(true);
+  const [errorInicial, setErrorInicial] = useState(false);
+  const [intentoCarga, setIntentoCarga] = useState(0);
   const [catalogos, setCatalogos] = useState({ sedes: [], modalidades: [], plantillas: [] });
   const [carreras, setCarreras] = useState([]);
   const [docentes, setDocentes] = useState([]);
@@ -140,6 +150,9 @@ const AperturaSeccion = () => {
 
   useEffect(() => {
     const fetchInicial = async () => {
+      setIsLoadingCatalogos(true);
+      setErrorInicial(false);
+      setCicloOperativo(null);
       try {
         const token = localStorage.getItem('token');
         let contextoUser = { ...usuarioContext };
@@ -155,38 +168,42 @@ const AperturaSeccion = () => {
               nombreCargo: payload.nombreCargo || '',
               idSede: payload.idSede || null,
               nombreSede: payload.nombreSede || '',
-              esAdministrador: rol.includes('ADMINISTRADOR') || rol.includes('ADMIN')
+              puedeElegirSede: rol.includes('ADMINISTRADOR') || rol.includes('ADMIN') || ofertaDelegada
             };
             setUsuarioContext(contextoUser);
           } catch (e) {}
         }
 
         const headers = { 'Authorization': 'Bearer ' + token };
-        const [resPlan, resCicloOp, resCatalogos, resPlantillas] = await Promise.all([
-          fetch(import.meta.env.VITE_API_URL + '/api/v1/ciclos/en-planificacion', { headers }).catch(() => null),
-          fetch(import.meta.env.VITE_API_URL + '/api/v1/ciclos/operativo-oferta', { headers }).catch(() => null),
+        const rutaCiclos = esAperturaExtraordinaria
+          ? '/api/v1/ciclos/gestion'
+          : '/api/v1/ciclos/en-planificacion';
+        const resCiclos = await fetch(import.meta.env.VITE_API_URL + rutaCiclos, { headers });
+        if (!resCiclos.ok) throw new Error(`HTTP ${resCiclos.status}`);
+
+        const ciclos = await resCiclos.json();
+        if (!Array.isArray(ciclos)) throw new Error('Respuesta de ciclos inválida.');
+
+        const ciclosAdmitidos = ciclos.filter((ciclo) => {
+          const estado = String(ciclo.estadoCiclo || '').trim().toUpperCase();
+          return esAperturaExtraordinaria
+            ? estado === 'ACTIVO' || estado === 'PLANIFICADO'
+            : estado === 'PLANIFICACION';
+        });
+
+        const cicloElegido = idCiclo
+          ? ciclosAdmitidos.find((ciclo) => Number(ciclo.idCiclo) === Number(idCiclo))
+          : esAperturaExtraordinaria ? undefined : ciclosAdmitidos.at(-1);
+
+        if (!cicloElegido) return;
+
+        const [resCatalogos, resPlantillas] = await Promise.all([
           fetch(import.meta.env.VITE_API_URL + '/api/v1/catalogos?nombres=sedes,modalidades', { headers }),
           fetch(import.meta.env.VITE_API_URL + '/api/v1/grupos/catalogos/plantillas', { headers })
         ]);
 
-        const listaPlan = (resPlan && resPlan.ok) ? await resPlan.json() : [];
-        const cicloOp = (resCicloOp && resCicloOp.ok) ? await resCicloOp.json() : null;
-        let cicloElegido = null;
-
-        if (location.state?.idCiclo && Array.isArray(listaPlan)) {
-          cicloElegido = listaPlan.find(c => Number(c.idCiclo) === Number(location.state.idCiclo));
-        }
-
-        if (!cicloElegido && Array.isArray(listaPlan) && listaPlan.length > 0) {
-          const soloEnPlanificacion = listaPlan.filter(c => {
-            const estadoSinTildes = String(c.estadoCiclo || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
-            return estadoSinTildes === 'PLANIFICACION' || estadoSinTildes === 'EN_PLANIFICACION';
-          });
-          cicloElegido = soloEnPlanificacion.length > 0 ? soloEnPlanificacion[soloEnPlanificacion.length - 1] : listaPlan[listaPlan.length - 1];
-        }
-
-        if (!cicloElegido && cicloOp) {
-          cicloElegido = cicloOp;
+        if (!resCatalogos.ok || !resPlantillas.ok) {
+          throw new Error('No se pudieron cargar los catálogos de apertura.');
         }
 
         setCicloOperativo(cicloElegido);
@@ -195,17 +212,17 @@ const AperturaSeccion = () => {
 
         setCatalogos({ sedes: dataCat.sedes || [], modalidades: dataCat.modalidades || [], plantillas: dataPlantillas });
 
-        if (!contextoUser.esAdministrador && contextoUser.idSede) {
+        if (!contextoUser.puedeElegirSede && contextoUser.idSede) {
           setFormData(prev => ({ ...prev, idSede: contextoUser.idSede.toString() }));
         }
       } catch (error) {
-        toast.error('Error al inicializar', { description: 'No se pudieron cargar los parámetros base.' });
+        setErrorInicial(true);
       } finally {
         setIsLoadingCatalogos(false);
       }
     };
     fetchInicial();
-  }, [location.state?.idCiclo]);
+  }, [idCiclo, esAperturaExtraordinaria, intentoCarga, ofertaDelegada]);
 
   useEffect(() => {
     if (!formData.idSede) {
@@ -288,7 +305,7 @@ const AperturaSeccion = () => {
   };
 
   const handleReset = () => {
-    const mantenerSedeFija = !usuarioContext.esAdministrador && usuarioContext.idSede;
+    const mantenerSedeFija = !usuarioContext.puedeElegirSede && usuarioContext.idSede;
     setFormData({
       idSede: mantenerSedeFija ? usuarioContext.idSede.toString() : '',
       idCarrera: '', idMateria: '', idDocente: '', idModalidad: '',
@@ -337,7 +354,11 @@ const AperturaSeccion = () => {
         cupoVirtual: esVirtual ? parseInt(formData.cupoVirtual, 10) : null
       };
 
-      const response = await fetch(import.meta.env.VITE_API_URL + '/api/v1/grupos/aperturar', {
+      const rutaApertura = esAperturaExtraordinaria
+        ? '/api/v1/grupos/aperturar-extraordinaria'
+        : '/api/v1/grupos/aperturar';
+
+      const response = await fetch(import.meta.env.VITE_API_URL + rutaApertura, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
         body: JSON.stringify(payload)
@@ -430,7 +451,7 @@ const AperturaSeccion = () => {
   const labelClassName = "block text-[11px] font-bold text-slate-700 uppercase tracking-widest mb-1.5 ml-1";
   const sectionTitleClassName = "text-[12px] font-extrabold text-slate-900 uppercase tracking-widest mb-5 pb-2 border-b border-slate-200 flex items-center gap-2";
 
-  const estaSedeBloqueada = !usuarioContext.esAdministrador && usuarioContext.idSede !== null;
+  const estaSedeBloqueada = !usuarioContext.puedeElegirSede && usuarioContext.idSede !== null;
   const opcionesSedes = catalogos.sedes.map(s => ({ id: s.id, nombre: s.nombre }));
   const opcionesCarreras = carreras.map(c => ({ id: c.idCarrera, nombre: c.nombreCarrera }));
   const opcionesMaterias = materias.map(m => ({ id: m.idMateria, nombre: m.labelVisual || (m.codigoMateria + ' - ' + m.nombreMateria) }));
@@ -441,6 +462,51 @@ const AperturaSeccion = () => {
     return { id: p.idPlantilla, nombre: p.codigoPlantilla + ': ' + resumen };
   });
   const opcionesAulas = aulas.map(a => ({ id: a.idAula, nombre: a.codigoAula + ' - ' + (a.edificio || 'Edificio') + ' (Cap. ' + a.capacidad + ')' }));
+
+  if (isLoadingCatalogos || errorInicial || !cicloOperativo) {
+    const titulo = errorInicial
+      ? 'No se pudo consultar la oferta académica'
+      : esAperturaExtraordinaria
+        ? 'El ciclo seleccionado no admite apertura extraordinaria'
+        : 'No hay ningún ciclo en planificación';
+
+    return (
+      <div className="w-full max-w-7xl pb-20 font-sans text-slate-900">
+        <h1 className="mb-6 text-3xl font-extrabold">Apertura de sección</h1>
+        {isLoadingCatalogos ? (
+          <p role="status" className="text-sm text-slate-600">Consultando ciclos…</p>
+        ) : (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6">
+            <h2 className="font-bold text-amber-900">{titulo}</h2>
+            {errorInicial ? (
+              <button
+                type="button"
+                onClick={() => setIntentoCarga((intento) => intento + 1)}
+                className="mt-4 rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white"
+              >
+                Reintentar
+              </button>
+            ) : !esAperturaExtraordinaria && puedeCrearPlanificacion ? (
+              <>
+                <p className="mt-1 text-sm text-amber-900">
+                  Crea una nueva planificación para empezar a configurar sus secciones.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate('/dashboard/ciclos-planificacion', {
+                    state: { abrirNuevaPlanificacion: true }
+                  })}
+                  className="mt-4 rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white"
+                >
+                  Crear nueva planificación
+                </button>
+              </>
+            ) : null}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <>
@@ -693,8 +759,16 @@ const AperturaSeccion = () => {
                     <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
                   </div>
                   <div>
-                    <h3 className="text-lg font-extrabold text-slate-900">¿Confirmar apertura de sección?</h3>
-                    <p className="text-xs text-slate-500 mt-0.5 font-medium">Verifica los datos antes de registrar la oferta académica.</p>
+                    <h3 className="text-lg font-extrabold text-slate-900">
+                      {esAperturaExtraordinaria
+                        ? '¿Confirmar apertura extraordinaria?'
+                        : '¿Confirmar apertura de sección?'}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5 font-medium">
+                      {esAperturaExtraordinaria
+                        ? 'Se agregará una sección al ciclo seleccionado y la apertura quedará registrada en auditoría.'
+                        : 'Verifica los datos antes de registrar la oferta académica.'}
+                    </p>
                   </div>
                 </div>
                 <span className="bg-slate-100 text-slate-800 px-3.5 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider whitespace-nowrap flex-shrink-0">{codigoGenerado}</span>
