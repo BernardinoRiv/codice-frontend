@@ -1,23 +1,37 @@
 import useSesion from '../../hooks/useSesion';
+import { normalizarBusqueda } from '../../utils/validacionesRegistro';
 
-// Importamos las vistas modulares
 import InicioAdministrador from './InicioAdministrador';
 import InicioFinanzas from './InicioFinanzas';
+import InicioAsistenteFinanciero from './InicioAsistenteFinanciero';
 import InicioDocente from './InicioDocente';
 import InicioEmpleado from './InicioEmpleado';
 import DashboardEstudiante from '../estudiantes/DashboardEstudiante';
 
 export default function Inicio() {
-  const { roles, nombreCompleto } = useSesion();
+  const { roles, nombreCompleto, nombreArea, nombreCargo, token } = useSesion();
   const nombre = nombreCompleto.split(' ')[0] || 'Usuario';
 
   const renderDashboardPorRol = () => {
     if (roles.includes('ADMINISTRADOR')) return <InicioAdministrador />;
+
+    if (
+      roles.includes('EMPLEADO') &&
+      normalizarBusqueda(nombreArea) === 'finanzas' &&
+      normalizarBusqueda(nombreCargo) === 'asistente financiero'
+    ) {
+      return <InicioAsistenteFinanciero token={token} />;
+    }
+
     if (roles.includes('FINANZAS')) return <InicioFinanzas />;
     if (roles.includes('DOCENTE')) return <InicioDocente />;
-    if (roles.includes('EMPLEADO') || roles.includes('REGISTRO_ACADEMICO')) return <InicioEmpleado />;
+
+    if (roles.includes('EMPLEADO') || roles.includes('REGISTRO_ACADEMICO')) {
+      return <InicioEmpleado />;
+    }
+
     if (roles.includes('ESTUDIANTE')) return <DashboardEstudiante />;
-    
+
     return (
       <div className="bg-white p-6 rounded-2xl border border-gray-100 text-center text-gray-500 mt-6 shadow-sm">
         <p className="font-bold text-gray-700 mb-1">Cargando portal o rol no detectado...</p>
@@ -30,8 +44,12 @@ export default function Inicio() {
     <div className="w-full max-w-7xl pb-20 font-sans">
       <div className="mb-8 flex items-center justify-between bg-black text-white p-8 rounded-3xl shadow-lg">
         <div>
-          <h1 className="text-3xl font-inter font-extrabold tracking-tight mb-2">¡Hola, {nombre}!</h1>
-          <p className="text-gray-300 text-sm">Bienvenido de vuelta al Sistema de Registro Académico.</p>
+          <h1 className="text-3xl font-inter font-extrabold tracking-tight mb-2">
+            ¡Hola, {nombre}!
+          </h1>
+          <p className="text-gray-300 text-sm">
+            Bienvenido de vuelta al Sistema de Registro Académico.
+          </p>
         </div>
         <div className="hidden md:block">
           <span className="px-3 py-1 bg-white/20 rounded-full text-xs font-bold tracking-widest uppercase">
