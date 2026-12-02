@@ -18,7 +18,7 @@ export default function Inicio() {
     if (
       roles.includes('EMPLEADO') &&
       normalizarBusqueda(nombreArea) === 'finanzas' &&
-      normalizarBusqueda(nombreCargo) === 'asistente financiero'
+      ['cajero', 'asistente financiero'].includes(normalizarBusqueda(nombreCargo))
     ) {
       return <InicioAsistenteFinanciero token={token} />;
     }
